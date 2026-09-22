@@ -1,0 +1,141 @@
+# canvas-ddl
+
+Pushes your upcoming Canvas deadlines to your phone, on a schedule you pick.
+
+Canvas knows every due date but has no advance reminder — its `Due Date`
+notification only fires when an instructor *changes* a date, and the mobile
+app's "Remind Me" has to be set manually per assignment, which requires already
+knowing the assignment exists. That is the gap this closes.
+
+It reads your Canvas **calendar feed** (`.ics`), not the Canvas API. That
+matters: the API needs a personal access token, which can read your grades and
+submit work as you. The feed link is read-only calendar access and you can
+regenerate it any time.
+
+```
+本周 5 个 ddl
+今天 周一
+  23:59  Lab 7: Scheme Interpreter（CS61A Fall 2026）
+明天 周二
+  17:59  Problem Set 4（Econ 100）
+9/24 周四
+  全天  Reading Response 3（HIST 7B）
+```
+
+## Setup
+
+Three things only you can do. Takes about five minutes.
+
+### 1. Get your Canvas calendar feed URL
+
+Canvas → **Calendar** → scroll the right sidebar to the bottom → **Calendar Feed**
+→ copy the `.ics` URL.
+
+> **Treat this link like a password.** Anyone who has it can read your course
+> calendar until you regenerate it. Don't paste it into a chat, an issue, or a
+> commit. It goes in a GitHub secret and nowhere else.
+
+### 2. Get your Bark key
+
+Install [Bark](https://apps.apple.com/app/bark-customed-notifications/id1403753865)
+from the App Store, open it, and copy the key from your push URL —
+in `https://api.day.app/AbCdEf123456/...` the key is `AbCdEf123456`.
+
+### 3. Add them as repository secrets
+
+**Settings → Secrets and variables → Actions → New repository secret**
+
+| Name | Value |
+|---|---|
+| `CANVAS_ICS_URL` | the `.ics` link from step 1 |
+| `BARK_KEY` | the key from step 2 |
+
+Then, on the **Variables** tab of the same page, add:
+
+| Name | Value |
+|---|---|
+| `TIMEZONE` | your IANA timezone, e.g. `America/Los_Angeles` |
+
+If you skip `TIMEZONE` it defaults to `America/Los_Angeles`.
+
+### 4. Test it
+
+**Actions → Canvas ddl → Run workflow.** Tick **dry_run** the first time — it
+prints the digest into the log without pushing. If it looks right, run it again
+with `dry_run` off and check your phone.
+
+## Choosing when it runs
+
+Edit the `cron` line in [`.github/workflows/notify.yml`](.github/workflows/notify.yml).
+GitHub Actions cron is **UTC only**.
+
+| You want | cron |
+|---|---|
+| Monday 08:00 PT (default) | `0 15 * * 1` |
+| Every day 08:00 PT | `0 15 * * *` |
+| Sunday 20:00 PT | `0 3 * * 1` |
+| Every day 07:00 ET | `0 11 * * *` |
+
+DST shifts these by an hour twice a year. For a deadline digest that's fine.
+
+Set `MODE` by editing the workflow's `MODE` default, or pick it per-run from the
+**Run workflow** menu:
+
+- **`weekly`** — everything due in the next 7 days, grouped by day.
+- **`daily`** — today and tomorrow in full, plus a one-line count of the rest of
+  the week. Use this one if you run it every day; a 7-day list sent every
+  morning is the same list every morning, which is how a reminder becomes noise.
+
+## Running locally
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+export CANVAS_ICS_URL="https://your-school.instructure.com/feeds/calendars/user_xxx.ics"
+export TIMEZONE="America/Los_Angeles"
+.venv/bin/python -m canvas_ddl --mode daily --dry-run
+```
+
+`--dry-run` prints the digest instead of pushing, and works without `BARK_KEY`.
+
+## What it does and doesn't do
+
+**Does**
+
+- Reads every course on your Canvas calendar automatically — no per-course setup.
+- Drops recurring class meetings. A weekly discussion section is not a deadline
+  and would flood every digest.
+- Converts all times into your timezone, including all-day items, which stay on
+  their own day instead of drifting across midnight.
+- Always sends something, even when there's nothing due. A digest that goes
+  silent is indistinguishable from a broken one.
+- Never writes your feed URL to a log, an error message, or a traceback.
+
+**Doesn't**
+
+- **Know what you've already submitted.** The calendar feed carries due dates,
+  not submission status, so a finished assignment still appears. Fixing this
+  needs a Canvas API token, which is a much more dangerous credential — not
+  worth it for a personal reminder.
+- Tell you if your feed link breaks. If you regenerate it in Canvas, update the
+  `CANVAS_ICS_URL` secret or the workflow will just start failing quietly in the
+  Actions tab.
+
+## Tests
+
+```bash
+.venv/bin/pip install pytest
+.venv/bin/python -m pytest tests/ -q
+```
+
+## Layout
+
+```
+canvas_ddl/
+  ics.py       fetch + parse the feed into Deadline objects
+  digest.py    pick what to show for the cadence, render it
+  bark.py      push via the Bark API
+  __main__.py  CLI, reads config from the environment
+```
+
+`ics.py` and `digest.py` have no network and no notification code, which is why
+they're the parts under test.

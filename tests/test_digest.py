@@ -1,0 +1,85 @@
+import datetime as dt
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from canvas_ddl.digest import render, select
+from canvas_ddl.ics import parse
+
+FIXTURE = Path(__file__).parent / "fixtures" / "canvas_sample.ics"
+LA = ZoneInfo("America/Los_Angeles")
+
+# Monday 2026-09-21, 08:00 local. Lab 7 is due 23:59 the same evening.
+NOW = dt.datetime(2026, 9, 21, 8, 0, tzinfo=LA)
+
+
+@pytest.fixture
+def deadlines():
+    return parse(FIXTURE.read_bytes(), LA)
+
+
+def test_weekly_shows_the_whole_week(deadlines):
+    shown, tail = select(deadlines, NOW, "weekly")
+    titles = [d.title for d in shown]
+    assert titles == [
+        "Lab 7: Scheme Interpreter",
+        "Problem Set 4",
+        "Reading Response 3",
+        "Office Hours",
+        "Essay Draft",
+    ]
+    assert tail == 0
+
+
+def test_daily_shows_only_today_and_tomorrow(deadlines):
+    shown, tail = select(deadlines, NOW, "daily")
+    assert [d.title for d in shown] == ["Lab 7: Scheme Interpreter", "Problem Set 4"]
+    # Reading Response, Office Hours and Essay Draft are later this week.
+    assert tail == 3
+
+
+def test_past_deadlines_are_excluded(deadlines):
+    shown, _ = select(deadlines, NOW, "weekly")
+    assert all("Lab 6" not in d.title for d in shown)
+
+
+def test_empty_state_is_still_sent(deadlines):
+    """Silence is indistinguishable from breakage, so send something."""
+    far_future = dt.datetime(2027, 1, 1, 8, 0, tzinfo=LA)
+    shown, tail = select(deadlines, far_future, "weekly")
+    digest = render(shown, tail, far_future, "weekly")
+    assert digest.is_empty
+    assert "没有 ddl" in digest.title
+    assert digest.body
+
+
+def test_daily_body_uses_relative_day_headings(deadlines):
+    shown, tail = select(deadlines, NOW, "daily")
+    digest = render(shown, tail, NOW, "daily")
+    assert "今天 周一" in digest.body
+    assert "明天 周二" in digest.body
+    assert "23:59  Lab 7: Scheme Interpreter（CS61A Fall 2026）" in digest.body
+
+
+def test_daily_tail_line_mentions_the_rest_of_the_week(deadlines):
+    shown, tail = select(deadlines, NOW, "daily")
+    digest = render(shown, tail, NOW, "daily")
+    assert "本周晚些时候还有 3 个" in digest.body
+
+
+def test_weekly_title_counts_shown_items(deadlines):
+    shown, tail = select(deadlines, NOW, "weekly")
+    digest = render(shown, tail, NOW, "weekly")
+    assert digest.title == "本周 5 个 ddl"
+
+
+def test_all_day_items_render_without_a_clock_time(deadlines):
+    shown, tail = select(deadlines, NOW, "weekly")
+    digest = render(shown, tail, NOW, "weekly")
+    assert "全天  Reading Response 3（HIST 7B）" in digest.body
+
+
+def test_invalid_mode_is_rejected(deadlines):
+    with pytest.raises(ValueError):
+        select(deadlines, NOW, "hourly")
