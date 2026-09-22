@@ -50,34 +50,34 @@ def test_empty_state_is_still_sent(deadlines):
     shown, tail = select(deadlines, far_future, "weekly")
     digest = render(shown, tail, far_future, "weekly")
     assert digest.is_empty
-    assert "没有 ddl" in digest.title
+    assert "Nothing due" in digest.title
     assert digest.body
 
 
 def test_daily_body_uses_relative_day_headings(deadlines):
     shown, tail = select(deadlines, NOW, "daily")
     digest = render(shown, tail, NOW, "daily")
-    assert "今天 周一" in digest.body
-    assert "明天 周二" in digest.body
-    assert "23:59  Lab 7: Scheme Interpreter（CS61A Fall 2026）" in digest.body
+    assert "Today Mon" in digest.body
+    assert "Tomorrow Tue" in digest.body
+    assert "23:59  Lab 7: Scheme Interpreter (CS61A Fall 2026)" in digest.body
 
 
 def test_daily_tail_line_mentions_the_rest_of_the_week(deadlines):
     shown, tail = select(deadlines, NOW, "daily")
     digest = render(shown, tail, NOW, "daily")
-    assert "本周晚些时候还有 3 个" in digest.body
+    assert "+3 more later this week" in digest.body
 
 
 def test_weekly_title_counts_shown_items(deadlines):
     shown, tail = select(deadlines, NOW, "weekly")
     digest = render(shown, tail, NOW, "weekly")
-    assert digest.title == "本周 5 个 ddl"
+    assert digest.title == "5 due this week"
 
 
 def test_all_day_items_render_without_a_clock_time(deadlines):
     shown, tail = select(deadlines, NOW, "weekly")
     digest = render(shown, tail, NOW, "weekly")
-    assert "全天  Reading Response 3（HIST 7B）" in digest.body
+    assert "all day  Reading Response 3 (HIST 7B)" in digest.body
 
 
 def test_invalid_mode_is_rejected(deadlines):

@@ -1,6 +1,6 @@
 """Pick which deadlines to show and render them for a push notification.
 
-Cadence changes what you send. A 7-day window mailed every morning is the
+Cadence changes what you send. A 7-day window pushed every morning is the
 same seven items every morning, which is how a reminder becomes noise:
 
   daily   today + tomorrow in full, then a one-line tail for the rest of the week
@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from .ics import Deadline
 
-WEEKDAYS_ZH = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 WEEKLY_WINDOW_DAYS = 7
 
 
@@ -53,14 +53,14 @@ def select(
 def render(shown: list[Deadline], tail_count: int, now: dt.datetime, mode: str) -> Digest:
     """Build the notification title and body."""
     if not shown and tail_count == 0:
-        window = "今明两天" if mode == "daily" else "本周"
-        return Digest(title=f"{window}没有 ddl 🎉", body="放心睡。", shown=[], tail_count=0)
+        window = "today or tomorrow" if mode == "daily" else "this week"
+        return Digest(title=f"Nothing due {window}", body="You're clear.", shown=[], tail_count=0)
 
     if shown:
-        scope = "今明" if mode == "daily" else "本周"
-        title = f"{scope} {len(shown)} 个 ddl"
+        scope = "today & tomorrow" if mode == "daily" else "this week"
+        title = f"{len(shown)} due {scope}"
     else:
-        title = f"本周还有 {tail_count} 个 ddl"
+        title = f"{tail_count} more due this week"
 
     lines: list[str] = []
     current_day: dt.date | None = None
@@ -72,7 +72,7 @@ def render(shown: list[Deadline], tail_count: int, now: dt.datetime, mode: str) 
         lines.append(f"  {_time_label(item)}  {_item_label(item)}")
 
     if tail_count:
-        lines.append(f"\n本周晚些时候还有 {tail_count} 个")
+        lines.append(f"\n+{tail_count} more later this week")
 
     return Digest(title=title, body="\n".join(lines), shown=shown, tail_count=tail_count)
 
@@ -82,18 +82,18 @@ def _end_of_day(moment: dt.datetime) -> dt.datetime:
 
 
 def _day_heading(day: dt.date, now: dt.datetime) -> str:
-    weekday = WEEKDAYS_ZH[day.weekday()]
+    weekday = WEEKDAYS[day.weekday()]
     delta = (day - now.date()).days
     if delta == 0:
-        return f"今天 {weekday}"
+        return f"Today {weekday}"
     if delta == 1:
-        return f"明天 {weekday}"
+        return f"Tomorrow {weekday}"
     return f"{day.month}/{day.day} {weekday}"
 
 
 def _time_label(item: Deadline) -> str:
-    return "全天" if item.all_day else item.due.strftime("%H:%M")
+    return "all day" if item.all_day else item.due.strftime("%H:%M")
 
 
 def _item_label(item: Deadline) -> str:
-    return f"{item.title}（{item.course}）" if item.course else item.title
+    return f"{item.title} ({item.course})" if item.course else item.title

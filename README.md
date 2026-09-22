@@ -13,13 +13,13 @@ submit work as you. The feed link is read-only calendar access and you can
 regenerate it any time.
 
 ```
-本周 5 个 ddl
-今天 周一
-  23:59  Lab 7: Scheme Interpreter（CS61A Fall 2026）
-明天 周二
-  17:59  Problem Set 4（Econ 100）
-9/24 周四
-  全天  Reading Response 3（HIST 7B）
+5 due this week
+Today Mon
+  23:59  Lab 7: Scheme Interpreter (CS61A Fall 2026)
+Tomorrow Tue
+  17:59  Problem Set 4 (Econ 100)
+9/24 Thu
+  all day  Reading Response 3 (HIST 7B)
 ```
 
 ## Setup
