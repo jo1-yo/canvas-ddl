@@ -31,6 +31,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
+  contents: read # listing `issues` alone would drop this, breaking checkout
   issues: write
 
 jobs:
