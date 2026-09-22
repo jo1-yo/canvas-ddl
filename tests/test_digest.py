@@ -83,3 +83,42 @@ def test_all_day_items_render_without_a_clock_time(deadlines):
 def test_invalid_mode_is_rejected(deadlines):
     with pytest.raises(ValueError):
         select(deadlines, NOW, "hourly")
+
+
+# Course names below are the real shapes seen in a live Canvas feed.
+
+@pytest.mark.parametrize(
+    "raw, expected",
+    [
+        (
+            "COGSUN3951_001_2026_3 - Computational Models of Decision-Making",
+            "Computational Models of Decision-Making",
+        ),
+        ("COMSW4170_001_2026_3 - USER INTERFACE DESIGN", "USER INTERFACE DESIGN"),
+        ("COMSW3134_002_2026_3 - DATA STRUCTURES IN JAVA", "DATA STRUCTURES IN JAVA"),
+        (
+            "COMSW1004_001_2026_3 - INTRO-COMPUT SCI/PROG IN JAVA",
+            "INTRO-COMPUT SCI/PROG IN JAVA",
+        ),
+        ("Fall 2026 First Year Japanese I (Section 002)", "First Year Japanese I"),
+        ("CS61A Fall 2026", "CS61A Fall 2026"),
+    ],
+)
+def test_course_names_are_shortened(raw, expected):
+    from canvas_ddl.digest import shorten_course
+
+    assert shorten_course(raw) == expected
+
+
+def test_a_very_long_course_name_is_truncated():
+    from canvas_ddl.digest import COURSE_MAX_CHARS, shorten_course
+
+    out = shorten_course("Introduction to " + "Extremely Long Subject " * 5)
+    assert len(out) <= COURSE_MAX_CHARS
+    assert out.endswith("…")
+
+
+def test_shortening_never_returns_empty():
+    from canvas_ddl.digest import shorten_course
+
+    assert shorten_course("Fall 2026 ") == "Fall 2026"

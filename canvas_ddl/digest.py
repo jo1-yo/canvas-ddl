@@ -10,12 +10,21 @@ same seven items every morning, which is how a reminder becomes noise:
 from __future__ import annotations
 
 import datetime as dt
+import re
 from dataclasses import dataclass
 
 from .ics import Deadline
 
 WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 WEEKLY_WINDOW_DAYS = 7
+COURSE_MAX_CHARS = 44
+
+# Canvas course names arrive as registrar strings that are unreadable in a
+# notification: "COGSUN3951_001_2026_3 - Computational Models of Decision-Making"
+# or "Fall 2026 First Year Japanese I (Section 002)".
+_COURSE_CODE = re.compile(r"^[A-Z]{2,8}[A-Z0-9]*[_\-][A-Z0-9_\-]+\s+-\s+", re.IGNORECASE)
+_TERM_PREFIX = re.compile(r"^(spring|summer|fall|autumn|winter)\s+\d{4}\s+", re.IGNORECASE)
+_SECTION_SUFFIX = re.compile(r"\s*\((section|sec)\.?\s*[\w-]+\)\s*$", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -96,4 +105,18 @@ def _time_label(item: Deadline) -> str:
 
 
 def _item_label(item: Deadline) -> str:
-    return f"{item.title} ({item.course})" if item.course else item.title
+    if not item.course:
+        return item.title
+    return f"{item.title} ({shorten_course(item.course)})"
+
+
+def shorten_course(course: str) -> str:
+    """Trim a registrar course name down to something readable in a notification."""
+    name = _COURSE_CODE.sub("", course.strip())
+    name = _TERM_PREFIX.sub("", name)
+    name = _SECTION_SUFFIX.sub("", name).strip()
+    if not name:
+        name = course.strip()
+    if len(name) > COURSE_MAX_CHARS:
+        name = name[: COURSE_MAX_CHARS - 1].rstrip() + "…"
+    return name
