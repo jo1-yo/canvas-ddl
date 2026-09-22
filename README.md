@@ -1,6 +1,6 @@
 # canvas-ddl
 
-Pushes your upcoming Canvas deadlines to your phone, on a schedule you pick.
+Sends you your upcoming Canvas deadlines, on a schedule you pick.
 
 Canvas knows every due date but has no advance reminder — its `Due Date`
 notification only fires when an instructor *changes* a date, and the mobile
@@ -24,7 +24,7 @@ Tomorrow Tue
 
 ## Setup
 
-Three things only you can do. Takes about five minutes.
+Two things only you can do. Takes about two minutes.
 
 ### 1. Get your Canvas calendar feed URL
 
@@ -35,22 +35,19 @@ Canvas → **Calendar** → scroll the right sidebar to the bottom → **Calenda
 > calendar until you regenerate it. Don't paste it into a chat, an issue, or a
 > commit. It goes in a GitHub secret and nowhere else.
 
-### 2. Get your Bark key
-
-Install [Bark](https://apps.apple.com/app/bark-customed-notifications/id1403753865)
-from the App Store, open it, and copy the key from your push URL —
-in `https://api.day.app/AbCdEf123456/...` the key is `AbCdEf123456`.
-
-### 3. Add them as repository secrets
+### 2. Add it as a repository secret
 
 **Settings → Secrets and variables → Actions → New repository secret**
 
 | Name | Value |
 |---|---|
 | `CANVAS_ICS_URL` | the `.ics` link from step 1 |
-| `BARK_KEY` | the key from step 2 |
 
-Then, on the **Variables** tab of the same page, add:
+That is the only secret the default channel needs.
+
+### 3. Pick a timezone
+
+On the **Variables** tab of the same page, add:
 
 | Name | Value |
 |---|---|
@@ -61,8 +58,31 @@ If you skip `TIMEZONE` it defaults to `America/Los_Angeles`.
 ### 4. Test it
 
 **Actions → Canvas ddl → Run workflow.** Tick **dry_run** the first time — it
-prints the digest into the log without pushing. If it looks right, run it again
-with `dry_run` off and check your phone.
+prints the digest into the log without delivering it. If it looks right, run it
+again with `dry_run` off.
+
+## Where the digest goes
+
+Set the `CHANNEL` repository variable, or pick it per-run from the **Run workflow**
+menu.
+
+### `issue` (default, nothing to install)
+
+Opens a GitHub issue in this repository and assigns it to you. GitHub emails you
+about it, and the GitHub mobile app pushes it. Needs no extra secret: Actions
+provides `GITHUB_TOKEN` automatically, and the workflow already grants
+`permissions: issues: write`.
+
+### `bark` (real iPhone lock-screen push)
+
+iOS will not let a script notify you without an app, so this one needs
+[Bark](https://apps.apple.com/app/bark-customed-notifications/id1403753865).
+Install it, open it, and copy **only the key segment** of your push URL: in
+`https://api.day.app/AbCdEf123456/...` the key is `AbCdEf123456`. Store it as a
+repository secret named `BARK_KEY`.
+
+Storing the whole URL is the usual mistake and Bark answers it with HTTP 400, so
+the tool checks for that and says so.
 
 ## Choosing when it runs
 
@@ -95,7 +115,8 @@ export TIMEZONE="America/Los_Angeles"
 .venv/bin/python -m canvas_ddl --mode daily --dry-run
 ```
 
-`--dry-run` prints the digest instead of pushing, and works without `BARK_KEY`.
+`--dry-run` prints the digest instead of delivering it, and needs no channel
+credentials at all.
 
 ## What it does and doesn't do
 
@@ -131,10 +152,11 @@ export TIMEZONE="America/Los_Angeles"
 
 ```
 canvas_ddl/
-  ics.py       fetch + parse the feed into Deadline objects
-  digest.py    pick what to show for the cadence, render it
-  bark.py      push via the Bark API
-  __main__.py  CLI, reads config from the environment
+  ics.py           fetch + parse the feed into Deadline objects
+  digest.py        pick what to show for the cadence, render it
+  github_issue.py  deliver as an assigned GitHub issue (default)
+  bark.py          deliver as an iPhone push
+  __main__.py      CLI, reads config from the environment
 ```
 
 `ics.py` and `digest.py` have no network and no notification code, which is why

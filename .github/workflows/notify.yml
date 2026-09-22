@@ -16,14 +16,22 @@ on:
         type: choice
         options: [weekly, daily]
         default: weekly
+      channel:
+        description: "issue (no app needed) or bark (iPhone push)"
+        type: choice
+        options: [issue, bark]
+        default: issue
       dry_run:
-        description: "Print the digest instead of pushing to Bark"
+        description: "Print the digest into the log instead of delivering it"
         type: boolean
         default: false
 
 concurrency:
   group: canvas-ddl
   cancel-in-progress: false
+
+permissions:
+  issues: write
 
 jobs:
   notify:
@@ -42,8 +50,10 @@ jobs:
       - name: Send digest
         env:
           CANVAS_ICS_URL: ${{ secrets.CANVAS_ICS_URL }}
-          BARK_KEY: ${{ secrets.BARK_KEY }}
           TIMEZONE: ${{ vars.TIMEZONE || 'America/Los_Angeles' }}
           MODE: ${{ inputs.mode || 'weekly' }}
+          CHANNEL: ${{ inputs.channel || vars.CHANNEL || 'issue' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BARK_KEY: ${{ secrets.BARK_KEY }}
         run: |
           python -m canvas_ddl ${{ inputs.dry_run && '--dry-run' || '' }}
