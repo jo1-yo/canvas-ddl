@@ -175,3 +175,52 @@ def test_a_permanent_http_error_is_not_retried(monkeypatch):
     assert attempts["n"] == 1
     assert "404" in str(caught.value)
     assert "user_x" not in str(caught.value)
+
+
+# Instructors often file class sessions as Canvas assignments, so no machine
+# signal separates them from real work. The ignore list is how the user says so.
+
+def _fake(title):
+    from canvas_ddl.ics import Deadline
+
+    return Deadline(title=title, course=None, due=NOW, url=None, all_day=False)
+
+
+def test_ignore_list_drops_matching_titles():
+    from canvas_ddl.__main__ import apply_ignore_list
+
+    items = [
+        _fake("Lesson 3 Day 1: hiragana"),
+        _fake("Programming Assignment 2"),
+        _fake("Lesson 4 Day 2: verbs"),
+    ]
+    kept, dropped = apply_ignore_list(items, r"^Lesson \d+ Day")
+    assert [d.title for d in kept] == ["Programming Assignment 2"]
+    assert dropped == 2
+
+
+def test_ignore_list_accepts_several_patterns():
+    from canvas_ddl.__main__ import apply_ignore_list
+
+    items = [_fake("Lesson 1"), _fake("Office Hours"), _fake("Homework 1")]
+    kept, dropped = apply_ignore_list(items, "^Lesson\noffice hours")
+    assert [d.title for d in kept] == ["Homework 1"]
+    assert dropped == 2
+
+
+def test_empty_ignore_list_keeps_everything():
+    from canvas_ddl.__main__ import apply_ignore_list
+
+    items = [_fake("Homework 1")]
+    assert apply_ignore_list(items, "   \n  ") == (items, 0)
+
+
+def test_a_bad_pattern_is_skipped_not_fatal(capsys):
+    """Losing one filter beats losing the whole digest."""
+    from canvas_ddl.__main__ import apply_ignore_list
+
+    items = [_fake("Lesson 1"), _fake("Homework 1")]
+    kept, dropped = apply_ignore_list(items, "[unclosed\n^Lesson")
+    assert [d.title for d in kept] == ["Homework 1"]
+    assert dropped == 1
+    assert "bad IGNORE_TITLES pattern" in capsys.readouterr().err

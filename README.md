@@ -61,6 +61,25 @@ If you skip `TIMEZONE` it defaults to `America/Los_Angeles`.
 prints the digest into the log without delivering it. If it looks right, run it
 again with `dry_run` off.
 
+## Leaving things out
+
+Instructors often file class sessions as Canvas assignments, so nothing in the
+feed distinguishes "Lesson 4 Day 2: verbs" from "Problem Set 3". Only you can
+say which is which, so the `IGNORE_TITLES` repository variable takes one regular
+expression per line and drops any entry whose title matches:
+
+```
+^Lesson \d+ Day
+^Reading for
+office hours
+```
+
+A pattern that does not compile is reported in the log and skipped; the rest of
+the digest still goes out.
+
+`INCLUDE_EVENTS=1` additionally brings back calendar entries that are not
+submittable work at all, such as office hours Canvas filed as events.
+
 ## Where the digest goes
 
 Set the `CHANNEL` repository variable, or pick it per-run from the **Run workflow**

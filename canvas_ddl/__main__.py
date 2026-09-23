@@ -12,6 +12,10 @@ Configuration comes from the environment:
     INCLUDE_EVENTS   optional   "1" to also list class meetings and office
                                 hours, which are on the calendar but are not
                                 things you submit. Default: assignments only.
+    IGNORE_TITLES    optional   one regular expression per line; any entry
+                                whose title matches is left out. Instructors
+                                often file class sessions as assignments, and
+                                only you can say which titles those are.
 
     CHANNEL=issue    GITHUB_TOKEN and GITHUB_REPOSITORY, both provided
                      automatically inside GitHub Actions
@@ -23,12 +27,13 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import os
+import re
 import sys
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import bark, github_issue
 from .digest import render, select
-from .ics import FeedError, fetch, parse
+from .ics import Deadline, FeedError, fetch, parse
 
 DEFAULT_TIMEZONE = "America/Los_Angeles"
 CHANNELS = ("issue", "bark")
@@ -69,15 +74,22 @@ def main(argv: list[str] | None = None) -> int:
     total = len(deadlines)
     if not args.include_events:
         deadlines = [d for d in deadlines if d.is_assignment]
-    dropped = total - len(deadlines)
+    dropped_kind = total - len(deadlines)
+
+    deadlines, dropped_title = apply_ignore_list(deadlines, os.environ.get("IGNORE_TITLES", ""))
 
     now = dt.datetime.now(tz)
     shown, tail = select(deadlines, now, args.mode)
     digest = render(shown, tail, now, args.mode)
 
+    skipped = []
+    if dropped_kind:
+        skipped.append(f"{dropped_kind} not submittable")
+    if dropped_title:
+        skipped.append(f"{dropped_title} ignored by title")
     _say(
         f"{total} entries in feed"
-        + (f", {dropped} non-assignment skipped" if dropped else "")
+        + (f" ({', '.join(skipped)})" if skipped else "")
         + f", {len(shown)} shown, {tail} in tail."
     )
 
@@ -91,6 +103,29 @@ def main(argv: list[str] | None = None) -> int:
         _fail(f"Delivery failed ({args.channel}): {exc}")
         return 1
     return 0
+
+
+def apply_ignore_list(deadlines: list[Deadline], raw: str) -> tuple[list[Deadline], int]:
+    """Drop entries whose title matches any pattern. Returns (kept, dropped).
+
+    A bad pattern is reported and skipped rather than failing the run: losing
+    one filter is better than losing the whole digest.
+    """
+    patterns = []
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            patterns.append(re.compile(line, re.IGNORECASE))
+        except re.error as exc:
+            _fail(f"Ignoring bad IGNORE_TITLES pattern {line!r}: {exc}")
+
+    if not patterns:
+        return deadlines, 0
+
+    kept = [d for d in deadlines if not any(p.search(d.title) for p in patterns)]
+    return kept, len(deadlines) - len(kept)
 
 
 def _deliver(channel: str, digest, shown) -> None:

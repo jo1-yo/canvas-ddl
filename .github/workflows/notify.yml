@@ -59,6 +59,7 @@ jobs:
           MODE: ${{ inputs.mode || 'weekly' }}
           CHANNEL: ${{ inputs.channel || vars.CHANNEL || 'issue' }}
           INCLUDE_EVENTS: ${{ inputs.include_events && '1' || vars.INCLUDE_EVENTS || '' }}
+          IGNORE_TITLES: ${{ vars.IGNORE_TITLES }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BARK_KEY: ${{ secrets.BARK_KEY }}
         run: |
