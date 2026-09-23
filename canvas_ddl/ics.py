@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -18,10 +19,22 @@ from icalendar import Calendar
 
 FETCH_TIMEOUT_S = 20
 MAX_FEED_BYTES = 5 * 1024 * 1024
+FETCH_ATTEMPTS = 3
+FETCH_BACKOFF_S = (2, 5)
 USER_AGENT = "canvas-ddl/1.0 (+https://github.com/jo1-yo/canvas-ddl)"
 
 # Canvas names assignments "Lab 7 [CS61A Fall 2026]" — course in trailing brackets.
 _COURSE_RE = re.compile(r"^(?P<title>.*?)\s*\[(?P<course>[^\[\]]+)\]\s*$")
+
+# Canvas marks submittable work apart from ordinary calendar entries. An
+# assignment links to /assignments/<id> and its UID starts with
+# "event-assignment-"; a class meeting or office hour links to
+# /calendar_events/<id>. Quizzes and graded discussions are submittable too.
+SUBMITTABLE_PATHS = ("/assignments/", "/quizzes/", "/discussion_topics/")
+_SUBMITTABLE_UID = re.compile(r"^event-(assignment|quiz|discussion)", re.IGNORECASE)
+
+KIND_ASSIGNMENT = "assignment"
+KIND_EVENT = "event"
 
 
 class FeedError(RuntimeError):
@@ -35,42 +48,57 @@ class Deadline:
     due: dt.datetime  # timezone-aware, in the caller's timezone
     url: str | None
     all_day: bool
+    kind: str = KIND_ASSIGNMENT
 
-    def __str__(self) -> str:  # pragma: no cover - convenience only
-        when = self.due.strftime("%Y-%m-%d") if self.all_day else self.due.strftime("%Y-%m-%d %H:%M")
-        return f"{when}  {self.title}" + (f"  [{self.course}]" if self.course else "")
+    @property
+    def is_assignment(self) -> bool:
+        return self.kind == KIND_ASSIGNMENT
 
 
 def fetch(url: str) -> bytes:
-    """GET the feed. Raises FeedError with the URL stripped from the message."""
+    """GET the feed, retrying transient failures.
+
+    Raises FeedError with the URL stripped from the message.
+    """
     if not url.startswith("https://"):
         raise FeedError("feed URL must start with https://")
 
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    try:
-        with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_S) as response:
-            raw = response.read(MAX_FEED_BYTES + 1)
-    except urllib.error.HTTPError as exc:
-        # str(exc) is safe, but exc.url / exc.filename are not.
-        raise FeedError(f"Canvas returned HTTP {exc.code}") from None
-    except urllib.error.URLError as exc:
-        raise FeedError(f"could not reach Canvas: {exc.reason}") from None
-    except OSError as exc:
-        raise FeedError(f"network error: {exc.strerror or 'unknown'}") from None
+    last_error: FeedError | None = None
 
-    if len(raw) > MAX_FEED_BYTES:
-        raise FeedError("feed is larger than 5 MB — refusing to parse")
-    if b"BEGIN:VCALENDAR" not in raw[:2048]:
-        raise FeedError("response is not an iCalendar feed (is the link still valid?)")
-    return raw
+    for attempt in range(FETCH_ATTEMPTS):
+        try:
+            with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_S) as response:
+                raw = response.read(MAX_FEED_BYTES + 1)
+        except urllib.error.HTTPError as exc:
+            # str(exc) is safe, but exc.url / exc.filename are not.
+            last_error = FeedError(f"Canvas returned HTTP {exc.code}")
+            if exc.code < 500:
+                raise last_error from None  # 401/404 will not fix themselves
+        except urllib.error.URLError as exc:
+            last_error = FeedError(f"could not reach Canvas: {exc.reason}")
+        except OSError as exc:
+            last_error = FeedError(f"network error: {exc.strerror or 'unknown'}")
+        else:
+            if len(raw) > MAX_FEED_BYTES:
+                raise FeedError("feed is larger than 5 MB — refusing to parse")
+            if b"BEGIN:VCALENDAR" not in raw[:2048]:
+                raise FeedError("response is not an iCalendar feed (is the link still valid?)")
+            return raw
+
+        if attempt < FETCH_ATTEMPTS - 1:
+            time.sleep(FETCH_BACKOFF_S[attempt])
+
+    raise last_error or FeedError("could not read the feed")
 
 
 def parse(raw: bytes, tz: ZoneInfo) -> list[Deadline]:
     """Parse feed bytes into deadlines, with times converted to `tz`.
 
-    Recurring events (anything with an RRULE) are dropped: on a Canvas feed
-    those are the weekly class meetings, which are not deadlines and would
-    otherwise flood every digest.
+    Recurring entries (anything with an RRULE) are dropped: on a Canvas feed
+    those are weekly class meetings, which are not deadlines and would
+    otherwise flood every digest. Non-recurring calendar entries are kept but
+    tagged KIND_EVENT so the caller can decide.
     """
     try:
         calendar = Calendar.from_ical(raw)
@@ -95,18 +123,28 @@ def parse(raw: bytes, tz: ZoneInfo) -> list[Deadline]:
         title, course = _split_course(summary)
 
         url_value = component.get("URL")
+        url = str(url_value) if url_value else None
         deadlines.append(
             Deadline(
                 title=title,
                 course=course,
                 due=due,
-                url=str(url_value) if url_value else None,
+                url=url,
                 all_day=all_day,
+                kind=_classify(url, str(component.get("UID") or "")),
             )
         )
 
     deadlines.sort(key=lambda d: d.due)
     return deadlines
+
+
+def _classify(url: str | None, uid: str) -> str:
+    if url and any(path in url for path in SUBMITTABLE_PATHS):
+        return KIND_ASSIGNMENT
+    if _SUBMITTABLE_UID.match(uid):
+        return KIND_ASSIGNMENT
+    return KIND_EVENT
 
 
 def _localize(value: object, tz: ZoneInfo) -> tuple[dt.datetime | None, bool]:

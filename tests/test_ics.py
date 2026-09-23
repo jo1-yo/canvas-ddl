@@ -60,3 +60,28 @@ def test_past_events_are_still_parsed(deadlines):
 def test_garbage_input_raises_feed_error():
     with pytest.raises(FeedError):
         parse(b"this is not a calendar", LA)
+
+
+def test_assignments_are_told_apart_from_calendar_entries(deadlines):
+    """A Canvas feed mixes submittable work with class meetings and office
+    hours. Only the first kind belongs in a deadline digest."""
+    by_title = {d.title: d for d in deadlines}
+    assert by_title["Lab 7: Scheme Interpreter"].is_assignment
+    assert by_title["Problem Set 4"].is_assignment
+    assert not by_title["Office Hours"].is_assignment
+
+
+def test_quizzes_and_discussions_count_as_submittable():
+    from canvas_ddl.ics import KIND_ASSIGNMENT, _classify
+
+    assert _classify("https://x.instructure.com/courses/1/quizzes/5", "") == KIND_ASSIGNMENT
+    assert _classify("https://x.instructure.com/courses/1/discussion_topics/5", "") == KIND_ASSIGNMENT
+    assert _classify(None, "event-assignment-123@instructure.com") == KIND_ASSIGNMENT
+
+
+def test_calendar_events_are_not_submittable():
+    from canvas_ddl.ics import KIND_EVENT, _classify
+
+    assert _classify("https://x.instructure.com/calendar_events/9", "") == KIND_EVENT
+    assert _classify(None, "event-calendar-event-9@instructure.com") == KIND_EVENT
+    assert _classify(None, "") == KIND_EVENT

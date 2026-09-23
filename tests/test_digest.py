@@ -122,3 +122,56 @@ def test_shortening_never_returns_empty():
     from canvas_ddl.digest import shorten_course
 
     assert shorten_course("Fall 2026 ") == "Fall 2026"
+
+
+def test_a_transient_network_failure_is_retried(monkeypatch):
+    """A weekly digest that gives up on one blip loses a whole week."""
+    import urllib.error
+
+    from canvas_ddl import ics
+
+    attempts = {"n": 0}
+
+    class _Response:
+        def read(self, _n):
+            return (Path(__file__).parent / "fixtures" / "canvas_sample.ics").read_bytes()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    def flaky(request, timeout):
+        attempts["n"] += 1
+        if attempts["n"] < 3:
+            raise urllib.error.URLError("temporary failure")
+        return _Response()
+
+    monkeypatch.setattr(ics.urllib.request, "urlopen", flaky)
+    monkeypatch.setattr(ics.time, "sleep", lambda _s: None)
+
+    raw = ics.fetch("https://example.instructure.com/feeds/calendars/user_x.ics")
+    assert attempts["n"] == 3
+    assert b"BEGIN:VCALENDAR" in raw
+
+
+def test_a_permanent_http_error_is_not_retried(monkeypatch):
+    import urllib.error
+
+    from canvas_ddl import ics
+
+    attempts = {"n": 0}
+
+    def gone(request, timeout):
+        attempts["n"] += 1
+        raise urllib.error.HTTPError("https://redacted", 404, "Not Found", {}, None)
+
+    monkeypatch.setattr(ics.urllib.request, "urlopen", gone)
+    monkeypatch.setattr(ics.time, "sleep", lambda _s: None)
+
+    with pytest.raises(ics.FeedError) as caught:
+        ics.fetch("https://example.instructure.com/feeds/calendars/user_x.ics")
+    assert attempts["n"] == 1
+    assert "404" in str(caught.value)
+    assert "user_x" not in str(caught.value)

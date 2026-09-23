@@ -9,6 +9,9 @@ Configuration comes from the environment:
     CHANNEL          optional   issue | bark, default issue
     TIMEZONE         optional   IANA name, default America/Los_Angeles
     MODE             optional   daily | weekly, default weekly
+    INCLUDE_EVENTS   optional   "1" to also list class meetings and office
+                                hours, which are on the calendar but are not
+                                things you submit. Default: assignments only.
 
     CHANNEL=issue    GITHUB_TOKEN and GITHUB_REPOSITORY, both provided
                      automatically inside GitHub Actions
@@ -35,6 +38,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="canvas_ddl", description=__doc__)
     parser.add_argument("--mode", choices=("daily", "weekly"), default=os.environ.get("MODE", "weekly"))
     parser.add_argument("--channel", choices=CHANNELS, default=os.environ.get("CHANNEL", "issue"))
+    parser.add_argument(
+        "--include-events",
+        action="store_true",
+        default=os.environ.get("INCLUDE_EVENTS", "").strip() in {"1", "true", "yes"},
+        help="also list calendar entries that are not submittable work",
+    )
     parser.add_argument("--dry-run", action="store_true", help="print the digest instead of delivering it")
     args = parser.parse_args(argv)
 
@@ -57,11 +66,20 @@ def main(argv: list[str] | None = None) -> int:
         _fail(f"Could not read the Canvas feed: {exc}")
         return 1
 
+    total = len(deadlines)
+    if not args.include_events:
+        deadlines = [d for d in deadlines if d.is_assignment]
+    dropped = total - len(deadlines)
+
     now = dt.datetime.now(tz)
     shown, tail = select(deadlines, now, args.mode)
     digest = render(shown, tail, now, args.mode)
 
-    _say(f"{len(deadlines)} events in feed, {len(shown)} shown, {tail} in tail.")
+    _say(
+        f"{total} entries in feed"
+        + (f", {dropped} non-assignment skipped" if dropped else "")
+        + f", {len(shown)} shown, {tail} in tail."
+    )
 
     if args.dry_run:
         _say(f"\n--- {digest.title} ---\n{digest.body}")

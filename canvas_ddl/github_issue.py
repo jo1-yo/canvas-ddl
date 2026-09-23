@@ -72,4 +72,62 @@ def send(
     except urllib.error.URLError as exc:
         raise IssueError(f"could not reach GitHub: {exc.reason}") from None
 
+    new_number = result.get("number")
+    # Close last week's digest only after this one exists, so there is never a
+    # moment with nothing open.
+    close_previous(token, repository, label=label, keep=new_number)
     return str(result.get("html_url", ""))
+
+
+def close_previous(token: str, repository: str, *, label: str, keep: int | None) -> int:
+    """Close open digests from earlier runs. Returns how many were closed.
+
+    Never raises: a stale issue left open is not worth failing the run over.
+    """
+    closed = 0
+    try:
+        listing = _api(
+            token,
+            "GET",
+            f"/repos/{repository}/issues?state=open&labels={label}&per_page=100",
+        )
+    except IssueError:
+        return 0
+
+    for issue in listing if isinstance(listing, list) else []:
+        number = issue.get("number")
+        if number is None or number == keep or "pull_request" in issue:
+            continue
+        try:
+            _api(
+                token,
+                "PATCH",
+                f"/repos/{repository}/issues/{number}",
+                {"state": "closed", "state_reason": "completed"},
+            )
+            closed += 1
+        except IssueError:
+            continue
+    return closed
+
+
+def _api(token: str, method: str, path: str, payload: dict | None = None):
+    request = urllib.request.Request(
+        f"{API_ROOT}{path}",
+        data=json.dumps(payload).encode("utf-8") if payload is not None else None,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "Content-Type": "application/json",
+            "User-Agent": "canvas-ddl",
+        },
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
+            return json.loads(response.read(1 << 20) or b"null")
+    except urllib.error.HTTPError as exc:
+        raise IssueError(f"GitHub returned HTTP {exc.code} for {method} {path}") from None
+    except urllib.error.URLError as exc:
+        raise IssueError(f"could not reach GitHub: {exc.reason}") from None
