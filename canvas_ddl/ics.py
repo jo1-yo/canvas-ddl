@@ -38,7 +38,7 @@ KIND_EVENT = "event"
 
 # Canvas points the URL at the calendar with an anchor rather than at the
 # assignment itself:
-#   .../calendar?include_contexts=course_245246&month=09#assignment_1739483
+#   .../calendar?include_contexts=course_1234&month=09#assignment_5678
 # Both ids are right there, so rebuild the direct link and land on the page
 # with the instructions instead of a month grid.
 _CALENDAR_LINK = re.compile(
