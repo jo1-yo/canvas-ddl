@@ -87,17 +87,17 @@ def test_calendar_events_are_not_submittable():
     assert _classify(None, "") == KIND_EVENT
 
 
-# A real Columbia feed points at the calendar with an anchor, not the assignment.
+# Canvas points at the calendar with an anchor rather than at the assignment.
 
 def test_calendar_anchor_links_become_direct_assignment_links():
     from canvas_ddl.ics import direct_link
 
     raw = (
-        "https://courseworks2.columbia.edu/calendar"
-        "?include_contexts=course_245246&month=09&year=2026#assignment_1739483"
+        "https://canvas.example.edu/calendar"
+        "?include_contexts=course_1234&month=09&year=2026#assignment_5678"
     )
     assert direct_link(raw) == (
-        "https://courseworks2.columbia.edu/courses/245246/assignments/1739483"
+        "https://canvas.example.edu/courses/1234/assignments/5678"
     )
 
 

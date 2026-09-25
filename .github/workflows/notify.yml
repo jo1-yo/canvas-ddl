@@ -35,7 +35,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read # listing `issues` alone would drop this, breaking checkout
+  contents: write # read would do, but the keep-alive step below needs to commit
   issues: write
 
 jobs:
@@ -64,3 +64,26 @@ jobs:
           BARK_KEY: ${{ secrets.BARK_KEY }}
         run: |
           python -m canvas_ddl ${{ inputs.dry_run && '--dry-run' || '' }}
+
+      # GitHub turns off scheduled workflows in a PUBLIC repository after 60
+      # days with no repository activity, which would end the digest in the
+      # middle of a term without telling you. A dated marker committed every
+      # few weeks counts as activity. Private repositories are not subject to
+      # the rule, so this does nothing there.
+      - name: Keep the schedule alive
+        if: ${{ github.event_name == 'schedule' && !github.event.repository.private }}
+        run: |
+          set -e
+          last=$(git log -1 --format=%ct)
+          age_days=$(( ( $(date +%s) - last ) / 86400 ))
+          echo "Last commit was $age_days days ago."
+          if [ "$age_days" -lt 21 ]; then
+            echo "Recent enough; nothing to do."
+            exit 0
+          fi
+          date -u +%Y-%m-%dT%H:%M:%SZ > .github/last-keepalive
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .github/last-keepalive
+          git commit -m "Keep the scheduled workflow enabled"
+          git push

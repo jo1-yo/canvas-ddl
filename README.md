@@ -1,75 +1,156 @@
 # canvas-ddl
 
-Sends you your upcoming Canvas deadlines, on a schedule you pick.
+**Get your Canvas deadlines emailed to you every morning.** Works with any
+school's Canvas. No server, no app, nothing to install, free forever.
 
-Canvas knows every due date but has no advance reminder — its `Due Date`
+Canvas knows every due date but never warns you ahead of time. Its "Due Date"
 notification only fires when an instructor *changes* a date, and the mobile
-app's "Remind Me" has to be set manually per assignment, which requires already
-knowing the assignment exists. That is the gap this closes.
+app's "Remind Me" has to be set one assignment at a time — which you can only
+do for assignments you already know about. This closes that gap.
 
-It reads your Canvas **calendar feed** (`.ics`), not the Canvas API. That
-matters: the API needs a personal access token, which can read your grades and
-submit work as you. The feed link is read-only calendar access and you can
-regenerate it any time.
+You get mail that looks like this:
 
-> **2 due today · 1 tomorrow**
+> **3 due today · 1 tomorrow**
 >
-> ### Today · Mon 9/21
+> ### Today · Wed 9/24
 >
-> - **23:59** — [Lab 7: Scheme Interpreter](#) · CS61A
-> - **all day** — [Hiragana #7-8](#) · First Year Japanese I
+> - **23:55** — [Programming Assignment 2 — Recursion](#) · Data Structures in Java
+> - **all day** — [Hiragana #9-11](#) · First Year Japanese I
 >
-> ### Tomorrow · Tue 9/22
+> ### Tomorrow · Thu 9/25
 >
-> - **17:59** — [Problem Set 4](#) · Econ 100
+> - **12:00** — [Reading response, week 3](#) · Computational Models of Decision-Making
+>
+> ---
+> 4 more later this week.
 
 Each title links straight to the assignment in Canvas.
 
+---
+
 ## Setup
 
-Two things only you can do. Takes about two minutes.
+Takes about five minutes. You do not need to know how to code, and you will
+never edit a file unless you want to.
 
-### 1. Get your Canvas calendar feed URL
+### 1. Make your own copy
 
-Canvas → **Calendar** → scroll the right sidebar to the bottom → **Calendar Feed**
-→ copy the `.ics` URL.
+Click **[Use this template](../../generate)** → **Create a new repository**.
+
+Name it anything. **Choose Private** — it is your class schedule, and private
+repositories also avoid a GitHub rule that switches off scheduled jobs in public
+repositories after 60 days of quiet.
+
+> Prefer forking? That works too, but forks start with scheduled workflows
+> switched off — see [Is it actually running?](#is-it-actually-running) below.
+
+### 2. Get your Canvas calendar link
+
+In Canvas: **Calendar** → scroll the right-hand sidebar to the bottom →
+**Calendar Feed** → copy the link. It ends in `.ics`.
+
+It looks like `https://canvas.yourschool.edu/feeds/calendars/user_AbCd1234....ics`
 
 > **Treat this link like a password.** Anyone who has it can read your course
-> calendar until you regenerate it. Don't paste it into a chat, an issue, or a
-> commit. It goes in a GitHub secret and nowhere else.
+> calendar until you regenerate it. Do not paste it into a chat, an issue, or a
+> file. It goes in one place only: the secret box in the next step.
+>
+> If it ever leaks, open that same Calendar Feed dialog and reset the link.
 
-### 2. Add it as a repository secret
+### 3. Give it to your repository
 
-**Settings → Secrets and variables → Actions → New repository secret**
+In **your** copy of the repo: **Settings** → **Secrets and variables** →
+**Actions** → green **New repository secret** button.
 
-| Name | Value |
+- **Name:** `CANVAS_ICS_URL`
+- **Secret:** the link from step 2
+
+Click **Add secret**. That is the only secret you need.
+
+### 4. Set your timezone
+
+Same page, **Variables** tab → **New repository variable**.
+
+- **Name:** `TIMEZONE`
+- **Value:** your [IANA timezone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones#List) —
+  `America/New_York`, `America/Los_Angeles`, `Europe/London`, `Asia/Shanghai`, …
+
+Skip this and it assumes `America/Los_Angeles`, which will put your deadlines on
+the wrong day if you are not there.
+
+### 5. Try it
+
+**Actions** tab → **Canvas ddl** in the left sidebar → **Run workflow** button →
+tick **dry_run** → green **Run workflow**.
+
+Wait a minute, refresh, click into the run, open **Send digest**. You will see
+your real deadlines printed in the log. Nothing was sent.
+
+If that looks right, run it again with **dry_run** unticked. This time it opens
+an issue in your repo and GitHub emails it to you.
+
+**That's it.** From now on it runs by itself every morning at 08:00 in your
+timezone. You do not open anything — you just get mail.
+
+---
+
+## Is it actually running?
+
+Two GitHub behaviours switch scheduled jobs off silently. Check both once.
+
+**If you forked instead of using the template**, scheduled workflows are
+disabled by default. Go to **Actions**. If you see a banner offering to enable
+workflows, click it. Then open **Canvas ddl** in the sidebar; if there is an
+**Enable workflow** button, click that too.
+
+**If you made your copy public**, GitHub disables the schedule after 60 days
+with no commits. This repo pushes a dated marker every few weeks to prevent
+that, but the simplest protection is to keep your copy **private**.
+
+To confirm it is live: **Actions** → **Canvas ddl** → you should see runs
+appearing each morning.
+
+---
+
+## Not getting the email?
+
+Work down this list.
+
+1. **Check the repo first.** Open the **Issues** tab. If today's digest is
+   there, the tool works and the problem is mail delivery — keep reading. If it
+   is not there, go to **Actions** and look for a failed run.
+2. **Check which address GitHub uses.** <https://github.com/settings/emails>
+   shows your addresses; <https://github.com/settings/notifications> has the
+   **Default notification email** dropdown. That is where the mail goes.
+3. **Check spam** for anything from `notifications@github.com`.
+4. **Make sure you are assigned.** The digest is assigned to the repository
+   owner, which is what triggers the mail. If you renamed your account, run it
+   once more.
+5. **Red X on a run?** Click it, open **Send digest**, and read the last line:
+
+| Message | Fix |
 |---|---|
-| `CANVAS_ICS_URL` | the `.ics` link from step 1 |
+| `CANVAS_ICS_URL is not set` | Step 3 — check the secret name is spelled exactly |
+| `Canvas returned HTTP 404` | Your feed link changed. Get a fresh one and update the secret |
+| `response is not an iCalendar feed` | The secret holds something other than the `.ics` link |
+| `TIMEZONE ... is not a valid IANA timezone` | Step 4 — use a name from the list, e.g. `America/New_York` |
+| `Delivery failed (issue): ... 403` | Actions lost write access. **Settings → Actions → General → Workflow permissions** → *Read and write* |
 
-That is the only secret the default channel needs.
+---
 
-### 3. Pick a timezone
+## Making it yours
 
-On the **Variables** tab of the same page, add:
+Everything below is optional. All of it lives in **Settings → Secrets and
+variables → Actions → Variables**, so you never touch code.
 
-| Name | Value |
-|---|---|
-| `TIMEZONE` | your IANA timezone, e.g. `America/Los_Angeles` |
-
-If you skip `TIMEZONE` it defaults to `America/Los_Angeles`.
-
-### 4. Test it
-
-**Actions → Canvas ddl → Run workflow.** Tick **dry_run** the first time — it
-prints the digest into the log without delivering it. If it looks right, run it
-again with `dry_run` off.
-
-## Leaving things out
+### Leave things out
 
 Instructors often file class sessions as Canvas assignments, so nothing in the
-feed distinguishes "Lesson 4 Day 2: verbs" from "Problem Set 3". Only you can
-say which is which, so the `IGNORE_TITLES` repository variable takes one regular
-expression per line and drops any entry whose title matches:
+feed tells "Lesson 4 Day 2: verbs" apart from "Problem Set 3". Only you know
+which is which.
+
+Add a variable named `IGNORE_TITLES`, one regular expression per line. Anything
+whose title matches is left out:
 
 ```
 ^Lesson \d+ Day
@@ -77,111 +158,111 @@ expression per line and drops any entry whose title matches:
 office hours
 ```
 
-A pattern that does not compile is reported in the log and skipped; the rest of
-the digest still goes out.
+Not sure about regular expressions? Plain words work — a line saying `quiz`
+drops anything with "quiz" in the title. Matching ignores upper/lower case.
 
-`INCLUDE_EVENTS=1` additionally brings back calendar entries that are not
-submittable work at all, such as office hours Canvas filed as events.
+A line that is not valid gets reported in the log and skipped; the rest of the
+digest still goes out.
 
-## Where the digest goes
+### Daily or weekly
 
-Set the `CHANNEL` repository variable, or pick it per-run from the **Run workflow**
-menu.
+Add a variable named `MODE`:
 
-### `issue` (default, nothing to install)
+- **`daily`** (default) — today and tomorrow in full, plus a one-line count of
+  the rest of the week. Subject line reads `3 due today · 1 tomorrow`.
+- **`weekly`** — everything due in the next 7 days.
 
-Opens a GitHub issue in this repository and assigns it to you. GitHub emails you
-about it, and the GitHub mobile app pushes it. Needs no extra secret: Actions
-provides `GITHUB_TOKEN` automatically, and the workflow already grants
-`permissions: issues: write`.
+Match it to your schedule. A seven-day list sent every morning is the same list
+every morning, which is how a reminder turns into noise.
 
-### `bark` (real iPhone lock-screen push)
+### What time it arrives
 
-iOS will not let a script notify you without an app, so this one needs
-[Bark](https://apps.apple.com/app/bark-customed-notifications/id1403753865).
-Install it, open it, and copy **only the key segment** of your push URL: in
-`https://api.day.app/AbCdEf123456/...` the key is `AbCdEf123456`. Store it as a
-repository secret named `BARK_KEY`.
-
-Storing the whole URL is the usual mistake and Bark answers it with HTTP 400, so
-the tool checks for that and says so.
-
-## Choosing when it runs
-
-Edit the `cron` line in [`.github/workflows/notify.yml`](.github/workflows/notify.yml).
-GitHub Actions cron is **UTC only**.
+This one *is* a file: edit the `cron` line in
+[`.github/workflows/notify.yml`](.github/workflows/notify.yml). GitHub only
+speaks **UTC**, so convert from your own timezone.
 
 | You want | cron |
 |---|---|
-| Every day 08:00 ET (default) | `0 12 * * *` |
-| Monday only, 08:00 ET | `0 12 * * 1` |
-| Every day 20:00 ET | `0 0 * * *` |
-| Every day 08:00 PT | `0 15 * * *` |
+| Every day 08:00 New York (default) | `0 12 * * *` |
+| Every day 20:00 New York | `0 0 * * *` |
+| Every day 08:00 Los Angeles | `0 15 * * *` |
+| Mondays only, 08:00 New York | `0 12 * * 1` |
 
-DST shifts these by an hour twice a year. For a deadline digest that's fine.
+Daylight saving shifts these by an hour twice a year. For a deadline digest that
+is fine. GitHub also runs scheduled jobs a few minutes late when it is busy.
 
-Set the `MODE` repository variable, or pick it per-run from the **Run workflow**
-menu:
+### Phone push instead of email
 
-- **`daily`** (default) — today and tomorrow in full, plus a one-line count of
-  the rest of the week. The subject line reads `3 due today · 1 tomorrow`.
-- **`weekly`** — everything due in the next 7 days, grouped by day.
+Email needs nothing installed, so it is the default. For a real lock-screen
+notification, iOS requires an app — this supports
+[Bark](https://apps.apple.com/app/bark-customed-notifications/id1403753865):
 
-Match the mode to the schedule. A 7-day list sent every morning is the same list
-every morning, which is how a reminder becomes noise.
+1. Install Bark, open it, and copy **only the key** from your push URL: in
+   `https://api.day.app/AbCdEf123456/...` the key is `AbCdEf123456`.
+2. Add it as a secret named `BARK_KEY`.
+3. Add a variable `CHANNEL` = `bark`.
 
-## Running locally
+Storing the whole URL instead of the key is the usual mistake; Bark answers that
+with HTTP 400 and the tool tells you so.
+
+### Show class meetings too
+
+Add a variable `INCLUDE_EVENTS` = `1` to also list calendar entries that are not
+submittable work, such as office hours.
+
+---
+
+## What it can't do
+
+- **It does not know what you have already submitted.** The calendar feed
+  carries due dates and nothing else, so finished work still shows up. Reading
+  submission status would need a Canvas API token, which can read your grades
+  and submit work as you — far too dangerous a credential for a reminder.
+- **It cannot tell you when your feed link breaks.** If you regenerate the link
+  in Canvas, update the `CANVAS_ICS_URL` secret, or runs will start failing in
+  the Actions tab. GitHub emails you about failed scheduled runs.
+
+## Why the calendar feed and not the Canvas API
+
+The API needs a personal access token, and a Canvas token can read your grades,
+read your private messages, and submit work as you. A third-party app cannot
+even ask for one properly without your school's Canvas administrator creating a
+developer key first.
+
+The calendar feed needs no administrator, works at every school, is read-only,
+and you can revoke it yourself by regenerating the link. The only thing it costs
+is submission status.
+
+## How it works
+
+```
+your Canvas .ics
+      ↓  ics.py          download, parse, drop recurring class meetings,
+      ↓                  rewrite calendar links into direct assignment links
+      ↓  __main__.py     apply IGNORE_TITLES
+      ↓  digest.py       select() picks the window, then render()
+      ↓                  produces Markdown (email) and plain text (push)
+      ↓  github_issue.py open today's issue, close yesterday's
+```
+
+`ics.py` and `digest.py` touch neither the network nor any notification service,
+which is why the tests live there.
+
+## Development
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-export CANVAS_ICS_URL="https://your-school.instructure.com/feeds/calendars/user_xxx.ics"
-export TIMEZONE="America/Los_Angeles"
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt pytest
+.venv/bin/python -m pytest tests/ -q
+
+export CANVAS_ICS_URL="https://canvas.yourschool.edu/feeds/calendars/user_xxx.ics"
+export TIMEZONE="America/New_York"
 .venv/bin/python -m canvas_ddl --mode daily --dry-run
 ```
 
-`--dry-run` prints the digest instead of delivering it, and needs no channel
-credentials at all.
+`--dry-run` prints the digest instead of sending it and needs no credentials
+beyond the feed URL.
 
-## What it does and doesn't do
+## License
 
-**Does**
-
-- Reads every course on your Canvas calendar automatically — no per-course setup.
-- Drops recurring class meetings. A weekly discussion section is not a deadline
-  and would flood every digest.
-- Converts all times into your timezone, including all-day items, which stay on
-  their own day instead of drifting across midnight.
-- Always sends something, even when there's nothing due. A digest that goes
-  silent is indistinguishable from a broken one.
-- Never writes your feed URL to a log, an error message, or a traceback.
-
-**Doesn't**
-
-- **Know what you've already submitted.** The calendar feed carries due dates,
-  not submission status, so a finished assignment still appears. Fixing this
-  needs a Canvas API token, which is a much more dangerous credential — not
-  worth it for a personal reminder.
-- Tell you if your feed link breaks. If you regenerate it in Canvas, update the
-  `CANVAS_ICS_URL` secret or the workflow will just start failing quietly in the
-  Actions tab.
-
-## Tests
-
-```bash
-.venv/bin/pip install pytest
-.venv/bin/python -m pytest tests/ -q
-```
-
-## Layout
-
-```
-canvas_ddl/
-  ics.py           fetch + parse the feed into Deadline objects
-  digest.py        pick what to show for the cadence, render it
-  github_issue.py  deliver as an assigned GitHub issue (default)
-  bark.py          deliver as an iPhone push
-  __main__.py      CLI, reads config from the environment
-```
-
-`ics.py` and `digest.py` have no network and no notification code, which is why
-they're the parts under test.
+MIT — see [LICENSE](LICENSE).

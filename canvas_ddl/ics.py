@@ -21,7 +21,7 @@ FETCH_TIMEOUT_S = 20
 MAX_FEED_BYTES = 5 * 1024 * 1024
 FETCH_ATTEMPTS = 3
 FETCH_BACKOFF_S = (2, 5)
-USER_AGENT = "canvas-ddl/1.0 (+https://github.com/jo1-yo/canvas-ddl)"
+USER_AGENT = "canvas-ddl/1.0"
 
 # Canvas names assignments "Lab 7 [CS61A Fall 2026]" — course in trailing brackets.
 _COURSE_RE = re.compile(r"^(?P<title>.*?)\s*\[(?P<course>[^\[\]]+)\]\s*$")
