@@ -36,6 +36,17 @@ _SUBMITTABLE_UID = re.compile(r"^event-(assignment|quiz|discussion)", re.IGNOREC
 KIND_ASSIGNMENT = "assignment"
 KIND_EVENT = "event"
 
+# Canvas points the URL at the calendar with an anchor rather than at the
+# assignment itself:
+#   .../calendar?include_contexts=course_245246&month=09#assignment_1739483
+# Both ids are right there, so rebuild the direct link and land on the page
+# with the instructions instead of a month grid.
+_CALENDAR_LINK = re.compile(
+    r"^(?P<root>https://[^/]+)/calendar\?[^#]*include_contexts=course_(?P<course>\d+)"
+    r"[^#]*#(?P<kind>assignment|event)_(?P<id>\d+)$",
+    re.IGNORECASE,
+)
+
 
 class FeedError(RuntimeError):
     """Feed could not be fetched or parsed. Never carries the feed URL."""
@@ -123,7 +134,7 @@ def parse(raw: bytes, tz: ZoneInfo) -> list[Deadline]:
         title, course = _split_course(summary)
 
         url_value = component.get("URL")
-        url = str(url_value) if url_value else None
+        url = direct_link(str(url_value)) if url_value else None
         deadlines.append(
             Deadline(
                 title=title,
@@ -137,6 +148,22 @@ def parse(raw: bytes, tz: ZoneInfo) -> list[Deadline]:
 
     deadlines.sort(key=lambda d: d.due)
     return deadlines
+
+
+def direct_link(url: str) -> str:
+    """Turn a Canvas calendar-anchor URL into a link to the assignment page.
+
+    Anything that does not match is returned unchanged.
+    """
+    match = _CALENDAR_LINK.match(url.strip())
+    if not match:
+        return url
+    if match.group("kind").lower() != "assignment":
+        return url
+    return (
+        f"{match.group('root')}/courses/{match.group('course')}"
+        f"/assignments/{match.group('id')}"
+    )
 
 
 def _classify(url: str | None, uid: str) -> str:

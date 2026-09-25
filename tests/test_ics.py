@@ -85,3 +85,29 @@ def test_calendar_events_are_not_submittable():
     assert _classify("https://x.instructure.com/calendar_events/9", "") == KIND_EVENT
     assert _classify(None, "event-calendar-event-9@instructure.com") == KIND_EVENT
     assert _classify(None, "") == KIND_EVENT
+
+
+# A real Columbia feed points at the calendar with an anchor, not the assignment.
+
+def test_calendar_anchor_links_become_direct_assignment_links():
+    from canvas_ddl.ics import direct_link
+
+    raw = (
+        "https://courseworks2.columbia.edu/calendar"
+        "?include_contexts=course_245246&month=09&year=2026#assignment_1739483"
+    )
+    assert direct_link(raw) == (
+        "https://courseworks2.columbia.edu/courses/245246/assignments/1739483"
+    )
+
+
+def test_links_that_do_not_match_are_left_alone():
+    from canvas_ddl.ics import direct_link
+
+    for raw in [
+        "https://x.instructure.com/courses/1/assignments/5",
+        "https://x.instructure.com/calendar?month=09#event_7",
+        "https://x.instructure.com/calendar",
+        "not a url",
+    ]:
+        assert direct_link(raw) == raw
