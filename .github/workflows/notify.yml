@@ -4,18 +4,13 @@ on:
   schedule:
     # UTC only — GitHub Actions cron does not know about timezones.
     # Default: every day at 12:00 UTC = 08:00 New York (EDT), 07:00 (EST).
-    #   weekly, Monday morning  ->  "0 12 * * 1"
     #   evening, 20:00 New York ->  "0 0 * * *"
+    #   Mondays only            ->  "0 12 * * 1"
     # Twice a year DST shifts this by an hour. For a deadline digest that is
     # fine; if it bothers you, edit the hour.
     - cron: "0 12 * * *"
   workflow_dispatch:
     inputs:
-      mode:
-        description: "daily (today + tomorrow) or weekly (next 7 days)"
-        type: choice
-        options: [daily, weekly]
-        default: daily
       channel:
         description: "issue (no app needed) or bark (iPhone push)"
         type: choice
@@ -56,10 +51,12 @@ jobs:
         env:
           CANVAS_ICS_URL: ${{ secrets.CANVAS_ICS_URL }}
           TIMEZONE: ${{ vars.TIMEZONE || 'America/Los_Angeles' }}
-          MODE: ${{ inputs.mode || vars.MODE || 'daily' }}
           CHANNEL: ${{ inputs.channel || vars.CHANNEL || 'issue' }}
           INCLUDE_EVENTS: ${{ inputs.include_events && '1' || vars.INCLUDE_EVENTS || '' }}
           IGNORE_TITLES: ${{ vars.IGNORE_TITLES }}
+          EXAM_TITLES: ${{ vars.EXAM_TITLES }}
+          WINDOW_DAYS: ${{ vars.WINDOW_DAYS }}
+          SOON_DAYS: ${{ vars.SOON_DAYS }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BARK_KEY: ${{ secrets.BARK_KEY }}
         run: |

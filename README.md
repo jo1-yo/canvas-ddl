@@ -10,21 +10,40 @@ do for assignments you already know about. This closes that gap.
 
 You get mail that looks like this:
 
-> **3 due today · 1 tomorrow**
+> **📚 Your Canvas deadlines & exams — next 2 weeks**
 >
-> ### Today · Wed 9/24
+> Hi!
 >
-> - **23:55** — [Programming Assignment 2 — Recursion](#) · Data Structures in Java
-> - **all day** — [Hiragana #9-11](#) · First Year Japanese I
+> Here's your schoolwork from Canvas for the next two weeks.
 >
-> ### Tomorrow · Thu 9/25
+> ## 🔴 Coming Up Soon
 >
-> - **12:00** — [Reading response, week 3](#) · Computational Models of Decision-Making
+> **Sep 26**
+>
+> - Math 101 — [Problem Set 3](#)
+> - Due at 11:59 PM
+>
+> ## 📝 Exams
+>
+> **Sep 30**
+>
+> - CS 201 — [Midterm](#)
+> - 10:00 AM
+>
+> ## 📅 Coming Up Later
+>
+> **Oct 5**
+>
+> - English — [Essay](#)
+> - Due at 11:59 PM
 >
 > ---
-> 4 more later this week.
+>
+> 💡 **Quick Summary:** You have 2 assignments and 1 exam coming up in the next two weeks. Use [pawse](#) to manage your time more effectively.
 
-Each title links straight to the assignment in Canvas.
+Each title links straight to the assignment in Canvas. Exams are pulled into
+their own section wherever they fall, because they need preparing for rather
+than handing in.
 
 ---
 
@@ -164,16 +183,25 @@ drops anything with "quiz" in the title. Matching ignores upper/lower case.
 A line that is not valid gets reported in the log and skipped; the rest of the
 digest still goes out.
 
-### Daily or weekly
+### What counts as an exam
 
-Add a variable named `MODE`:
+Nothing in a Canvas feed marks an exam, so the tool goes by the title. By
+default anything matching `exam`, `midterm`, `final`, `quiz` or `test` moves
+into the 📝 Exams section.
 
-- **`daily`** (default) — today and tomorrow in full, plus a one-line count of
-  the rest of the week. Subject line reads `3 due today · 1 tomorrow`.
-- **`weekly`** — everything due in the next 7 days.
+Add a variable named `EXAM_TITLES` to replace that with your own pattern:
 
-Match it to your schedule. A seven-day list sent every morning is the same list
-every morning, which is how a reminder turns into noise.
+```
+\b(exam|midterm|final|prelim)\b
+```
+
+### How far ahead to look
+
+Two more variables, if the defaults do not suit you:
+
+- `WINDOW_DAYS` — how far ahead the email reaches. Default `14`.
+- `SOON_DAYS` — where 🔴 Coming Up Soon stops and 📅 Coming Up Later
+  starts, counting today as day one. Default `7`.
 
 ### What time it arrives
 
@@ -240,8 +268,9 @@ your Canvas .ics
       ↓  ics.py          download, parse, drop recurring class meetings,
       ↓                  rewrite calendar links into direct assignment links
       ↓  __main__.py     apply IGNORE_TITLES
-      ↓  digest.py       select() picks the window, then render()
-      ↓                  produces Markdown (email) and plain text (push)
+      ↓  digest.py       select() sorts the next two weeks into Soon /
+      ↓                  Exams / Later, then writes Markdown for the
+      ↓                  email and plain text for a push
       ↓  github_issue.py open today's issue, close yesterday's
 ```
 
@@ -257,7 +286,7 @@ python3 -m venv .venv
 
 export CANVAS_ICS_URL="https://canvas.yourschool.edu/feeds/calendars/user_xxx.ics"
 export TIMEZONE="America/New_York"
-.venv/bin/python -m canvas_ddl --mode daily --dry-run
+.venv/bin/python -m canvas_ddl --dry-run
 ```
 
 `--dry-run` prints the digest instead of sending it and needs no credentials

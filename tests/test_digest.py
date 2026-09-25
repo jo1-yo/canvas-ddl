@@ -4,8 +4,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from canvas_ddl.digest import render, select
-from canvas_ddl.ics import parse
+from canvas_ddl.digest import SUBJECT, select, shorten_course
+from canvas_ddl.ics import Deadline, parse
 
 FIXTURE = Path(__file__).parent / "fixtures" / "canvas_sample.ics"
 LA = ZoneInfo("America/Los_Angeles")
@@ -19,73 +19,168 @@ def deadlines():
     return parse(FIXTURE.read_bytes(), LA)
 
 
-def test_weekly_shows_the_whole_week(deadlines):
-    shown, tail = select(deadlines, NOW, "weekly")
-    titles = [d.title for d in shown]
-    assert titles == [
-        "Lab 7: Scheme Interpreter",
-        "Problem Set 4",
-        "Reading Response 3",
-        "Office Hours",
-        "Essay Draft",
-    ]
-    assert tail == 0
+def _at(days, hour=12, minute=0, title="Homework 1", course=None, all_day=False):
+    due = (NOW + dt.timedelta(days=days)).replace(hour=hour, minute=minute)
+    return Deadline(title=title, course=course, due=due, url=None, all_day=all_day)
 
 
-def test_daily_shows_only_today_and_tomorrow(deadlines):
-    shown, tail = select(deadlines, NOW, "daily")
-    assert [d.title for d in shown] == ["Lab 7: Scheme Interpreter", "Problem Set 4"]
-    # Reading Response, Office Hours and Essay Draft are later this week.
-    assert tail == 3
+# --- sectioning -------------------------------------------------------------
+
+def test_the_window_is_two_weeks():
+    digest = select([_at(3), _at(10), _at(20)], NOW)
+    assert len(digest.soon) == 1
+    assert len(digest.later) == 1  # the day-20 item is outside the window
 
 
-def test_past_deadlines_are_excluded(deadlines):
-    shown, _ = select(deadlines, NOW, "weekly")
-    assert all("Lab 6" not in d.title for d in shown)
+def test_soon_and_later_split_at_one_week():
+    """soon_days=7 counts today plus six more, so day 7 has fallen out."""
+    digest = select([_at(1), _at(6), _at(7), _at(13)], NOW)
+    assert len(digest.soon) == 2
+    assert len(digest.later) == 2
 
 
-def test_empty_state_is_still_sent(deadlines):
-    """Silence is indistinguishable from breakage, so send something."""
-    far_future = dt.datetime(2027, 1, 1, 8, 0, tzinfo=LA)
-    shown, tail = select(deadlines, far_future, "weekly")
-    digest = render(shown, tail, far_future, "weekly")
+def test_past_deadlines_are_excluded():
+    digest = select([_at(-1), _at(2)], NOW)
+    assert len(digest.soon) == 1
+
+
+def test_exams_are_pulled_out_of_both_sections():
+    digest = select(
+        [
+            _at(2, title="Problem Set 3"),
+            _at(3, title="CS 201 Midterm"),
+            _at(10, title="Final Exam"),
+            _at(11, title="Essay"),
+        ],
+        NOW,
+    )
+    assert [d.title for d in digest.soon] == ["Problem Set 3"]
+    assert [d.title for d in digest.exams] == ["CS 201 Midterm", "Final Exam"]
+    assert [d.title for d in digest.later] == ["Essay"]
+
+
+@pytest.mark.parametrize(
+    "title, is_exam",
+    [
+        ("Midterm 1", True),
+        ("Final Exam", True),
+        ("Quiz 2", True),
+        ("Unit Test 3", True),
+        ("Class 5 Pre-Quiz: JavaScript Lab", True),
+        ("Problem Set 3", False),
+        ("Reading Response", False),
+        ("Testing Frameworks Essay", False),  # "Testing" must not match "test"
+    ],
+)
+def test_what_counts_as_an_exam(title, is_exam):
+    digest = select([_at(2, title=title)], NOW)
+    assert bool(digest.exams) is is_exam
+
+
+def test_a_bad_exam_pattern_falls_back_to_the_default():
+    digest = select([_at(2, title="Midterm")], NOW, exam_pattern="[unclosed")
+    assert len(digest.exams) == 1
+
+
+# --- the email --------------------------------------------------------------
+
+def test_subject_is_fixed():
+    assert select([], NOW).title == SUBJECT
+    assert SUBJECT == "\U0001F4DA Your Canvas deadlines & exams — next 2 weeks"
+
+
+def test_email_follows_the_agreed_layout():
+    digest = select(
+        [
+            _at(5, hour=23, minute=59, title="Problem Set 3", course="Math 101"),
+            _at(9, hour=10, minute=0, title="Midterm", course="CS 201"),
+            _at(12, hour=23, minute=59, title="Essay", course="English"),
+        ],
+        NOW,
+    )
+    md = digest.markdown
+
+    assert md.startswith("Hi!")
+    assert "Here's your schoolwork from Canvas for the next two weeks." in md
+    assert "## \U0001F534 Coming Up Soon" in md
+    assert "## \U0001F4DD Exams" in md
+    assert "## \U0001F4C5 Coming Up Later" in md
+    assert "**Sep 26**" in md
+    assert "- Math 101 — Problem Set 3" in md
+    assert "- Due at 11:59 PM" in md
+    # an exam shows a bare time, not "Due at"
+    assert "- CS 201 — Midterm" in md
+    assert "- 10:00 AM" in md
+
+
+def test_empty_sections_are_left_out():
+    md = select([_at(2, title="Problem Set 3")], NOW).markdown
+    assert "Coming Up Soon" in md
+    assert "Exams" not in md
+    assert "Coming Up Later" not in md
+
+
+def test_quick_summary_counts_and_pluralises():
+    digest = select(
+        [_at(2), _at(3), _at(11), _at(4, title="Midterm"), _at(5, title="Quiz 2")],
+        NOW,
+    )
+    assert digest.summary == "You have 3 assignments and 2 exams coming up in the next two weeks."
+    assert "\U0001F4A1 **Quick Summary:**" in digest.markdown
+
+
+def test_summary_with_one_of_each():
+    digest = select([_at(2), _at(3, title="Final Exam")], NOW)
+    assert digest.summary == "You have 1 assignment and 1 exam coming up in the next two weeks."
+
+
+def test_summary_with_only_exams():
+    digest = select([_at(3, title="Final Exam")], NOW)
+    assert digest.summary == "You have 1 exam coming up in the next two weeks."
+
+
+def test_an_empty_two_weeks_still_says_something():
+    digest = select([], NOW)
     assert digest.is_empty
-    assert "Nothing due" in digest.title
-    assert digest.text
+    assert digest.summary == "Nothing due in the next two weeks. Enjoy it."
+    assert "Nothing due" in digest.markdown
+    assert "Nothing due" in digest.text
 
 
-def test_daily_body_uses_relative_day_headings(deadlines):
-    shown, tail = select(deadlines, NOW, "daily")
-    digest = render(shown, tail, NOW, "daily")
-    assert "Today · Mon 9/21" in digest.text
-    assert "Tomorrow · Tue 9/22" in digest.text
-    assert "23:59  Lab 7: Scheme Interpreter (CS61A Fall 2026)" in digest.text
+def test_pawse_is_linked_by_name():
+    md = select([_at(2)], NOW).markdown
+    assert "[pawse](https://chromewebstore.google.com/detail/" in md
+    assert "to manage your time more effectively." in md
 
 
-def test_daily_tail_line_mentions_the_rest_of_the_week(deadlines):
-    shown, tail = select(deadlines, NOW, "daily")
-    digest = render(shown, tail, NOW, "daily")
-    assert "+3 more later this week" in digest.text
+def test_titles_link_to_canvas(deadlines):
+    md = select(deadlines, NOW).markdown
+    assert "[Lab 7: Scheme Interpreter](https://example.instructure.com/courses/1/assignments/11111)" in md
+    assert "```" not in md
 
 
-def test_weekly_title_counts_shown_items(deadlines):
-    shown, tail = select(deadlines, NOW, "weekly")
-    digest = render(shown, tail, NOW, "weekly")
-    assert digest.title == "5 due this week"
+def test_all_day_items_say_end_of_day():
+    md = select([_at(2, title="Hiragana #7-8", all_day=True)], NOW).markdown
+    assert "- Due by end of day" in md
 
 
-def test_all_day_items_render_without_a_clock_time(deadlines):
-    shown, tail = select(deadlines, NOW, "weekly")
-    digest = render(shown, tail, NOW, "weekly")
-    assert "all day  Reading Response 3 (HIST 7B)" in digest.text
+def test_markdown_escapes_characters_that_would_break_formatting():
+    md = select([_at(2, title="Read *chapter* [2]")], NOW).markdown
+    assert r"Read \*chapter\* \[2\]" in md
 
 
-def test_invalid_mode_is_rejected(deadlines):
-    with pytest.raises(ValueError):
-        select(deadlines, NOW, "hourly")
+# --- push notification ------------------------------------------------------
+
+def test_push_text_drops_the_greeting_and_sign_off():
+    text = select([_at(2, title="Problem Set 3", course="Math 101")], NOW).text
+    assert "Hi!" not in text
+    assert "pawse" not in text
+    assert "Coming Up Soon" in text
+    assert "Math 101 — Problem Set 3" in text
+    assert "[" not in text  # no Markdown links in a push
 
 
-# Course names below are the real shapes seen in a live Canvas feed.
+# --- course names -----------------------------------------------------------
 
 @pytest.mark.parametrize(
     "raw, expected",
@@ -105,13 +200,11 @@ def test_invalid_mode_is_rejected(deadlines):
     ],
 )
 def test_course_names_are_shortened(raw, expected):
-    from canvas_ddl.digest import shorten_course
-
     assert shorten_course(raw) == expected
 
 
 def test_a_very_long_course_name_is_truncated():
-    from canvas_ddl.digest import COURSE_MAX_CHARS, shorten_course
+    from canvas_ddl.digest import COURSE_MAX_CHARS
 
     out = shorten_course("Introduction to " + "Extremely Long Subject " * 5)
     assert len(out) <= COURSE_MAX_CHARS
@@ -119,13 +212,13 @@ def test_a_very_long_course_name_is_truncated():
 
 
 def test_shortening_never_returns_empty():
-    from canvas_ddl.digest import shorten_course
-
     assert shorten_course("Fall 2026 ") == "Fall 2026"
 
 
+# --- fetch behaviour --------------------------------------------------------
+
 def test_a_transient_network_failure_is_retried(monkeypatch):
-    """A weekly digest that gives up on one blip loses a whole week."""
+    """A digest that gives up on one blip loses a whole day."""
     import urllib.error
 
     from canvas_ddl import ics
@@ -134,7 +227,7 @@ def test_a_transient_network_failure_is_retried(monkeypatch):
 
     class _Response:
         def read(self, _n):
-            return (Path(__file__).parent / "fixtures" / "canvas_sample.ics").read_bytes()
+            return FIXTURE.read_bytes()
 
         def __enter__(self):
             return self
@@ -177,32 +270,23 @@ def test_a_permanent_http_error_is_not_retried(monkeypatch):
     assert "user_x" not in str(caught.value)
 
 
+# --- ignore list ------------------------------------------------------------
 # Instructors often file class sessions as Canvas assignments, so no machine
 # signal separates them from real work. The ignore list is how the user says so.
-
-def _fake(title):
-    from canvas_ddl.ics import Deadline
-
-    return Deadline(title=title, course=None, due=NOW, url=None, all_day=False)
-
 
 def test_ignore_list_drops_matching_titles():
     from canvas_ddl.__main__ import apply_ignore_list
 
-    items = [
-        _fake("Lesson 3 Day 1: hiragana"),
-        _fake("Programming Assignment 2"),
-        _fake("Lesson 4 Day 2: verbs"),
-    ]
+    items = [_at(1, title="Lesson 3 Day 1: hiragana"), _at(2, title="Programming Assignment 2")]
     kept, dropped = apply_ignore_list(items, r"^Lesson \d+ Day")
     assert [d.title for d in kept] == ["Programming Assignment 2"]
-    assert dropped == 2
+    assert dropped == 1
 
 
 def test_ignore_list_accepts_several_patterns():
     from canvas_ddl.__main__ import apply_ignore_list
 
-    items = [_fake("Lesson 1"), _fake("Office Hours"), _fake("Homework 1")]
+    items = [_at(1, title="Lesson 1"), _at(2, title="Office Hours"), _at(3, title="Homework 1")]
     kept, dropped = apply_ignore_list(items, "^Lesson\noffice hours")
     assert [d.title for d in kept] == ["Homework 1"]
     assert dropped == 2
@@ -211,7 +295,7 @@ def test_ignore_list_accepts_several_patterns():
 def test_empty_ignore_list_keeps_everything():
     from canvas_ddl.__main__ import apply_ignore_list
 
-    items = [_fake("Homework 1")]
+    items = [_at(1)]
     assert apply_ignore_list(items, "   \n  ") == (items, 0)
 
 
@@ -219,60 +303,8 @@ def test_a_bad_pattern_is_skipped_not_fatal(capsys):
     """Losing one filter beats losing the whole digest."""
     from canvas_ddl.__main__ import apply_ignore_list
 
-    items = [_fake("Lesson 1"), _fake("Homework 1")]
+    items = [_at(1, title="Lesson 1"), _at(2, title="Homework 1")]
     kept, dropped = apply_ignore_list(items, "[unclosed\n^Lesson")
     assert [d.title for d in kept] == ["Homework 1"]
     assert dropped == 1
     assert "bad IGNORE_TITLES pattern" in capsys.readouterr().err
-
-
-# The subject line has to work alone: it is often all that gets read.
-
-def test_daily_title_separates_today_from_tomorrow(deadlines):
-    shown, tail = select(deadlines, NOW, "daily")
-    assert render(shown, tail, NOW, "daily").title == "1 due today · 1 tomorrow"
-
-
-def test_daily_title_when_today_is_clear():
-    from canvas_ddl.ics import Deadline
-
-    tomorrow = NOW + dt.timedelta(days=1)
-    items = [Deadline("PS4", None, tomorrow, None, False)]
-    assert render(items, 0, NOW, "daily").title == "Nothing due today · 1 tomorrow"
-
-
-def test_daily_title_when_the_week_is_clear():
-    assert render([], 0, NOW, "daily").title == "Nothing due today"
-    assert render([], 3, NOW, "daily").title == "Nothing due today · 3 later this week"
-
-
-def test_markdown_links_the_title_to_canvas(deadlines):
-    shown, tail = select(deadlines, NOW, "weekly")
-    md = render(shown, tail, NOW, "weekly").markdown
-    assert "[Lab 7: Scheme Interpreter](https://example.instructure.com/courses/1/assignments/11111)" in md
-    assert "**23:59**" in md
-    assert "### Today · Mon 9/21" in md
-    assert "```" not in md  # a code fence is what made the old email ugly
-
-
-def test_markdown_keeps_an_item_without_a_link_readable():
-    from canvas_ddl.ics import Deadline
-
-    items = [Deadline("Office Hours", None, NOW + dt.timedelta(hours=2), None, False)]
-    md = render(items, 0, NOW, "daily").markdown
-    assert "Office Hours" in md
-    assert "](" not in md
-
-
-def test_markdown_escapes_characters_that_would_break_formatting():
-    from canvas_ddl.ics import Deadline
-
-    items = [Deadline("Read *chapter* [2]", "CS", NOW + dt.timedelta(hours=2), None, False)]
-    md = render(items, 0, NOW, "daily").markdown
-    assert r"Read \*chapter\* \[2\]" in md
-
-
-def test_empty_digest_says_so_in_both_renderings():
-    empty = render([], 0, NOW, "daily")
-    assert "You're clear." in empty.text
-    assert "You're clear." in empty.markdown

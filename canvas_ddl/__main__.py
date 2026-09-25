@@ -1,14 +1,17 @@
 """Entry point: fetch the Canvas feed, build a digest, deliver it.
 
-    python -m canvas_ddl --mode weekly
-    python -m canvas_ddl --mode daily --dry-run
+    python -m canvas_ddl
+    python -m canvas_ddl --dry-run
 
 Configuration comes from the environment:
 
     CANVAS_ICS_URL   required   the secret .ics link from Canvas
     CHANNEL          optional   issue | bark, default issue
     TIMEZONE         optional   IANA name, default America/Los_Angeles
-    MODE             optional   daily | weekly, default daily
+    WINDOW_DAYS      optional   how far ahead to look, default 14
+    SOON_DAYS        optional   where "Coming Up Soon" ends, default 7
+    EXAM_TITLES      optional   regular expression that marks an exam;
+                                default matches exam/midterm/final/quiz/test
     INCLUDE_EVENTS   optional   "1" to also list class meetings and office
                                 hours, which are on the calendar but are not
                                 things you submit. Default: assignments only.
@@ -32,7 +35,7 @@ import sys
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import bark, github_issue
-from .digest import render, select
+from .digest import DEFAULT_EXAM_PATTERN, select
 from .ics import Deadline, FeedError, fetch, parse
 
 DEFAULT_TIMEZONE = "America/Los_Angeles"
@@ -41,7 +44,6 @@ CHANNELS = ("issue", "bark")
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="canvas_ddl", description=__doc__)
-    parser.add_argument("--mode", choices=("daily", "weekly"), default=os.environ.get("MODE") or "daily")
     parser.add_argument("--channel", choices=CHANNELS, default=os.environ.get("CHANNEL", "issue"))
     parser.add_argument(
         "--include-events",
@@ -79,8 +81,14 @@ def main(argv: list[str] | None = None) -> int:
     deadlines, dropped_title = apply_ignore_list(deadlines, os.environ.get("IGNORE_TITLES", ""))
 
     now = dt.datetime.now(tz)
-    shown, tail = select(deadlines, now, args.mode)
-    digest = render(shown, tail, now, args.mode)
+    digest = select(
+        deadlines,
+        now,
+        window_days=_positive_int("WINDOW_DAYS", 14),
+        soon_days=_positive_int("SOON_DAYS", 7),
+        exam_pattern=os.environ.get("EXAM_TITLES", "").strip() or DEFAULT_EXAM_PATTERN,
+    )
+    shown = digest.soon + digest.exams + digest.later
 
     skipped = []
     if dropped_kind:
@@ -90,11 +98,12 @@ def main(argv: list[str] | None = None) -> int:
     _say(
         f"{total} entries in feed"
         + (f" ({', '.join(skipped)})" if skipped else "")
-        + f", {len(shown)} shown, {tail} in tail."
+        + f", {len(digest.soon)} soon, {len(digest.exams)} exams,"
+        f" {len(digest.later)} later."
     )
 
     if args.dry_run:
-        _say(f"\n--- {digest.title} ---\n{digest.text}")
+        _say(f"\n=== {digest.title} ===\n\n{digest.markdown}")
         return 0
 
     try:
@@ -103,6 +112,21 @@ def main(argv: list[str] | None = None) -> int:
         _fail(f"Delivery failed ({args.channel}): {exc}")
         return 1
     return 0
+
+
+def _positive_int(name: str, default: int) -> int:
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        _fail(f"{name}={raw!r} is not a number; using {default}.")
+        return default
+    if value < 1:
+        _fail(f"{name} must be at least 1; using {default}.")
+        return default
+    return value
 
 
 def apply_ignore_list(deadlines: list[Deadline], raw: str) -> tuple[list[Deadline], int]:

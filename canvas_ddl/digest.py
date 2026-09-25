@@ -1,15 +1,12 @@
-"""Pick which deadlines to show and render them.
+"""Sort the next two weeks into sections and write them out.
 
-Cadence changes what you send. A 7-day window pushed every morning is the
-same seven items every morning, which is how a reminder becomes noise:
+Three sections, because they get read differently. What lands in the next few
+days is what you act on today. Exams are worth seeing whatever week they fall
+in, since they need preparing for rather than submitting. Everything else is
+context.
 
-  daily   today and tomorrow, then a one-line tail for the rest of the week
-  weekly  the next 7 days, grouped by day
-
-Two renderings, because the destinations are different. `markdown` is for a
-GitHub issue, where the title links to the assignment in Canvas and the mail
-client renders headings. `text` is for a push notification, which has no
-formatting and very little room.
+Two renderings: `markdown` for the email, `text` for a push notification, which
+has no formatting and very little room.
 """
 
 from __future__ import annotations
@@ -20,9 +17,17 @@ from dataclasses import dataclass
 
 from .ics import Deadline
 
-WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-WEEKLY_WINDOW_DAYS = 7
+WINDOW_DAYS = 14
+SOON_DAYS = 7
 COURSE_MAX_CHARS = 44
+
+SUBJECT = "\U0001F4DA Your Canvas deadlines & exams — next 2 weeks"
+
+# Nothing in a Canvas feed marks an exam, so go by what it is called. Users can
+# replace this through EXAM_TITLES.
+DEFAULT_EXAM_PATTERN = r"\b(exam|midterm|final|finals|quiz|test)\b"
+
+PAWSE_URL = "https://chromewebstore.google.com/detail/nfmdjdfakglljjpefcbbcjfapgiohoec?utm_source=item-share-cb"
 
 # Canvas course names arrive as registrar strings that are unreadable in a
 # notification: "COGSUN3951_001_2026_3 - Computational Models of Decision-Making"
@@ -35,107 +40,139 @@ _MD_SPECIAL = re.compile(r"([\\`*_\[\]<>])")
 
 @dataclass(frozen=True)
 class Digest:
-    title: str
-    shown: list[Deadline]
-    tail_count: int
+    soon: list[Deadline]
+    exams: list[Deadline]
+    later: list[Deadline]
     now: dt.datetime
-    mode: str
+
+    title = SUBJECT
 
     @property
     def is_empty(self) -> bool:
-        return not self.shown and self.tail_count == 0
+        return not (self.soon or self.exams or self.later)
 
     @property
-    def text(self) -> str:
-        """Plain text, for a push notification."""
-        if not self.shown:
-            return _empty_line(self.tail_count)
-
-        lines: list[str] = []
-        for day, items in _by_day(self.shown):
-            lines.append(_day_heading(day, self.now))
-            for item in items:
-                lines.append(f"  {_time_label(item)}  {_item_text(item)}")
-        if self.tail_count:
-            lines.append(f"\n+{self.tail_count} more later this week")
-        return "\n".join(lines)
+    def summary(self) -> str:
+        if self.is_empty:
+            return "Nothing due in the next two weeks. Enjoy it."
+        parts = []
+        work = len(self.soon) + len(self.later)
+        if work:
+            parts.append(f"{work} {_plural(work, 'assignment')}")
+        if self.exams:
+            parts.append(f"{len(self.exams)} {_plural(len(self.exams), 'exam')}")
+        return f"You have {' and '.join(parts)} coming up in the next two weeks."
 
     @property
     def markdown(self) -> str:
-        """Rich text, for a GitHub issue and the email GitHub sends about it."""
-        if not self.shown:
-            return f"**{_empty_line(self.tail_count)}**"
+        blocks = ["Hi!", "", "Here's your schoolwork from Canvas for the next two weeks."]
 
-        blocks: list[str] = []
-        for day, items in _by_day(self.shown):
-            rows = "\n".join(f"- {_item_markdown(item)}" for item in items)
-            blocks.append(f"### {_day_heading(day, self.now)}\n\n{rows}")
+        for heading, items, kind in (
+            ("\U0001F534 Coming Up Soon", self.soon, "due"),
+            ("\U0001F4DD Exams", self.exams, "exam"),
+            ("\U0001F4C5 Coming Up Later", self.later, "due"),
+        ):
+            if not items:
+                continue
+            blocks += ["", f"## {heading}"]
+            for day, entries in _by_day(items):
+                blocks += ["", f"**{_date_label(day)}**", ""]
+                for entry in entries:
+                    blocks.append(f"- {_line_one(entry, markdown=True)}")
+                    blocks.append(f"- {_line_two(entry, kind)}")
 
-        body = "\n\n".join(blocks)
-        if self.tail_count:
-            body += f"\n\n---\n\n{self.tail_count} more later this week."
-        return body
+        blocks += [
+            "",
+            "---",
+            "",
+            f"\U0001F4A1 **Quick Summary:** {self.summary} "
+            f"Use [pawse]({PAWSE_URL}) to manage your time more effectively.",
+        ]
+        return "\n".join(blocks)
+
+    @property
+    def text(self) -> str:
+        """Plain text, for a push notification: no greeting, no sign-off."""
+        if self.is_empty:
+            return "Nothing due in the next two weeks."
+
+        lines: list[str] = []
+        for heading, items, kind in (
+            ("Coming Up Soon", self.soon, "due"),
+            ("Exams", self.exams, "exam"),
+            ("Coming Up Later", self.later, "due"),
+        ):
+            if not items:
+                continue
+            if lines:
+                lines.append("")
+            lines.append(heading)
+            for day, entries in _by_day(items):
+                lines.append(f"  {_date_label(day)}")
+                for entry in entries:
+                    lines.append(f"    {_line_one(entry, markdown=False)}")
+                    lines.append(f"    {_line_two(entry, kind)}")
+        return "\n".join(lines)
 
 
 def select(
     deadlines: list[Deadline],
     now: dt.datetime,
-    mode: str,
-) -> tuple[list[Deadline], int]:
-    """Return (items to show in full, count of further items this week)."""
-    if mode not in {"daily", "weekly"}:
-        raise ValueError(f"mode must be 'daily' or 'weekly', got {mode!r}")
+    *,
+    window_days: int = WINDOW_DAYS,
+    soon_days: int = SOON_DAYS,
+    exam_pattern: str = DEFAULT_EXAM_PATTERN,
+) -> Digest:
+    """Split the window into what is soon, what is an exam, and what is later."""
+    window_end = _end_of_day(now + dt.timedelta(days=window_days - 1))
+    soon_end = _end_of_day(now + dt.timedelta(days=soon_days - 1))
+    upcoming = [d for d in deadlines if now <= d.due <= window_end]
 
-    week_end = _end_of_day(now + dt.timedelta(days=WEEKLY_WINDOW_DAYS - 1))
-    upcoming = [d for d in deadlines if now <= d.due <= week_end]
+    try:
+        is_exam = re.compile(exam_pattern, re.IGNORECASE).search
+    except re.error:
+        is_exam = re.compile(DEFAULT_EXAM_PATTERN, re.IGNORECASE).search
 
-    if mode == "weekly":
-        return upcoming, 0
+    soon: list[Deadline] = []
+    exams: list[Deadline] = []
+    later: list[Deadline] = []
+    for item in upcoming:
+        if is_exam(item.title):
+            exams.append(item)
+        elif item.due <= soon_end:
+            soon.append(item)
+        else:
+            later.append(item)
 
-    tomorrow_end = _end_of_day(now + dt.timedelta(days=1))
-    shown = [d for d in upcoming if d.due <= tomorrow_end]
-    return shown, len(upcoming) - len(shown)
-
-
-def render(shown: list[Deadline], tail_count: int, now: dt.datetime, mode: str) -> Digest:
-    return Digest(
-        title=_title(shown, tail_count, now, mode),
-        shown=shown,
-        tail_count=tail_count,
-        now=now,
-        mode=mode,
-    )
-
-
-def _title(shown: list[Deadline], tail_count: int, now: dt.datetime, mode: str) -> str:
-    """The subject line. It has to work alone: often it is all you read."""
-    if mode == "weekly":
-        if not shown:
-            return "Nothing due this week"
-        return f"{len(shown)} due this week"
-
-    today = sum(1 for d in shown if d.due.date() == now.date())
-    tomorrow = len(shown) - today
-
-    if today:
-        head = f"{today} due today"
-        return f"{head} · {tomorrow} tomorrow" if tomorrow else head
-    if tomorrow:
-        return f"Nothing due today · {tomorrow} tomorrow"
-    if tail_count:
-        return f"Nothing due today · {tail_count} later this week"
-    return "Nothing due today"
+    return Digest(soon=soon, exams=exams, later=later, now=now)
 
 
-def _empty_line(tail_count: int) -> str:
-    if tail_count:
-        return f"Nothing today or tomorrow. {tail_count} more later this week."
-    return "You're clear."
+def _line_one(item: Deadline, *, markdown: bool) -> str:
+    """`Math 101 — Problem Set 3`, with the title linked in the email."""
+    title = _escape(item.title) if markdown else item.title
+    if markdown and item.url:
+        title = f"[{title}]({item.url})"
+    if not item.course:
+        return title
+    course = shorten_course(item.course)
+    return f"{_escape(course) if markdown else course} — {title}"
+
+
+def _line_two(item: Deadline, kind: str) -> str:
+    """`Due at 11:59 PM` for work, a bare time for an exam."""
+    if item.all_day:
+        return "Due by end of day" if kind == "due" else "All day"
+    when = _time_label(item)
+    return f"Due at {when}" if kind == "due" else when
+
+
+def _plural(count: int, word: str) -> str:
+    return word if count == 1 else word + "s"
 
 
 def _by_day(items: list[Deadline]) -> list[tuple[dt.date, list[Deadline]]]:
     grouped: dict[dt.date, list[Deadline]] = {}
-    for item in items:
+    for item in sorted(items, key=lambda d: d.due):
         grouped.setdefault(item.due.date(), []).append(item)
     return sorted(grouped.items())
 
@@ -144,33 +181,14 @@ def _end_of_day(moment: dt.datetime) -> dt.datetime:
     return moment.replace(hour=23, minute=59, second=59, microsecond=999999)
 
 
-def _day_heading(day: dt.date, now: dt.datetime) -> str:
-    stamp = f"{WEEKDAYS[day.weekday()]} {day.month}/{day.day}"
-    delta = (day - now.date()).days
-    if delta == 0:
-        return f"Today · {stamp}"
-    if delta == 1:
-        return f"Tomorrow · {stamp}"
-    return stamp
+def _date_label(day: dt.date) -> str:
+    return f"{day.strftime('%b')} {day.day}"
 
 
 def _time_label(item: Deadline) -> str:
-    return "all day" if item.all_day else item.due.strftime("%H:%M")
-
-
-def _item_text(item: Deadline) -> str:
-    if not item.course:
-        return item.title
-    return f"{item.title} ({shorten_course(item.course)})"
-
-
-def _item_markdown(item: Deadline) -> str:
-    title = _escape(item.title)
-    link = f"[{title}]({item.url})" if item.url else title
-    row = f"**{_time_label(item)}** — {link}"
-    if item.course:
-        row += f" · {_escape(shorten_course(item.course))}"
-    return row
+    hour = item.due.hour % 12 or 12
+    meridiem = "AM" if item.due.hour < 12 else "PM"
+    return f"{hour}:{item.due.strftime('%M')} {meridiem}"
 
 
 def _escape(value: str) -> str:
@@ -179,7 +197,7 @@ def _escape(value: str) -> str:
 
 
 def shorten_course(course: str) -> str:
-    """Trim a registrar course name down to something readable in a notification."""
+    """Trim a registrar course name down to something readable."""
     name = _COURSE_CODE.sub("", course.strip())
     name = _TERM_PREFIX.sub("", name)
     name = _SECTION_SUFFIX.sub("", name).strip()
