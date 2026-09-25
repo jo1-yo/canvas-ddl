@@ -12,15 +12,18 @@ matters: the API needs a personal access token, which can read your grades and
 submit work as you. The feed link is read-only calendar access and you can
 regenerate it any time.
 
-```
-5 due this week
-Today Mon
-  23:59  Lab 7: Scheme Interpreter (CS61A Fall 2026)
-Tomorrow Tue
-  17:59  Problem Set 4 (Econ 100)
-9/24 Thu
-  all day  Reading Response 3 (HIST 7B)
-```
+> **2 due today · 1 tomorrow**
+>
+> ### Today · Mon 9/21
+>
+> - **23:59** — [Lab 7: Scheme Interpreter](#) · CS61A
+> - **all day** — [Hiragana #7-8](#) · First Year Japanese I
+>
+> ### Tomorrow · Tue 9/22
+>
+> - **17:59** — [Problem Set 4](#) · Econ 100
+
+Each title links straight to the assignment in Canvas.
 
 ## Setup
 
@@ -110,20 +113,22 @@ GitHub Actions cron is **UTC only**.
 
 | You want | cron |
 |---|---|
-| Monday 08:00 PT (default) | `0 15 * * 1` |
+| Every day 08:00 ET (default) | `0 12 * * *` |
+| Monday only, 08:00 ET | `0 12 * * 1` |
+| Every day 20:00 ET | `0 0 * * *` |
 | Every day 08:00 PT | `0 15 * * *` |
-| Sunday 20:00 PT | `0 3 * * 1` |
-| Every day 07:00 ET | `0 11 * * *` |
 
 DST shifts these by an hour twice a year. For a deadline digest that's fine.
 
-Set `MODE` by editing the workflow's `MODE` default, or pick it per-run from the
-**Run workflow** menu:
+Set the `MODE` repository variable, or pick it per-run from the **Run workflow**
+menu:
 
+- **`daily`** (default) — today and tomorrow in full, plus a one-line count of
+  the rest of the week. The subject line reads `3 due today · 1 tomorrow`.
 - **`weekly`** — everything due in the next 7 days, grouped by day.
-- **`daily`** — today and tomorrow in full, plus a one-line count of the rest of
-  the week. Use this one if you run it every day; a 7-day list sent every
-  morning is the same list every morning, which is how a reminder becomes noise.
+
+Match the mode to the schedule. A 7-day list sent every morning is the same list
+every morning, which is how a reminder becomes noise.
 
 ## Running locally
 

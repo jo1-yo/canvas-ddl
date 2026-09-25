@@ -51,21 +51,21 @@ def test_empty_state_is_still_sent(deadlines):
     digest = render(shown, tail, far_future, "weekly")
     assert digest.is_empty
     assert "Nothing due" in digest.title
-    assert digest.body
+    assert digest.text
 
 
 def test_daily_body_uses_relative_day_headings(deadlines):
     shown, tail = select(deadlines, NOW, "daily")
     digest = render(shown, tail, NOW, "daily")
-    assert "Today Mon" in digest.body
-    assert "Tomorrow Tue" in digest.body
-    assert "23:59  Lab 7: Scheme Interpreter (CS61A Fall 2026)" in digest.body
+    assert "Today · Mon 9/21" in digest.text
+    assert "Tomorrow · Tue 9/22" in digest.text
+    assert "23:59  Lab 7: Scheme Interpreter (CS61A Fall 2026)" in digest.text
 
 
 def test_daily_tail_line_mentions_the_rest_of_the_week(deadlines):
     shown, tail = select(deadlines, NOW, "daily")
     digest = render(shown, tail, NOW, "daily")
-    assert "+3 more later this week" in digest.body
+    assert "+3 more later this week" in digest.text
 
 
 def test_weekly_title_counts_shown_items(deadlines):
@@ -77,7 +77,7 @@ def test_weekly_title_counts_shown_items(deadlines):
 def test_all_day_items_render_without_a_clock_time(deadlines):
     shown, tail = select(deadlines, NOW, "weekly")
     digest = render(shown, tail, NOW, "weekly")
-    assert "all day  Reading Response 3 (HIST 7B)" in digest.body
+    assert "all day  Reading Response 3 (HIST 7B)" in digest.text
 
 
 def test_invalid_mode_is_rejected(deadlines):
@@ -224,3 +224,55 @@ def test_a_bad_pattern_is_skipped_not_fatal(capsys):
     assert [d.title for d in kept] == ["Homework 1"]
     assert dropped == 1
     assert "bad IGNORE_TITLES pattern" in capsys.readouterr().err
+
+
+# The subject line has to work alone: it is often all that gets read.
+
+def test_daily_title_separates_today_from_tomorrow(deadlines):
+    shown, tail = select(deadlines, NOW, "daily")
+    assert render(shown, tail, NOW, "daily").title == "1 due today · 1 tomorrow"
+
+
+def test_daily_title_when_today_is_clear():
+    from canvas_ddl.ics import Deadline
+
+    tomorrow = NOW + dt.timedelta(days=1)
+    items = [Deadline("PS4", None, tomorrow, None, False)]
+    assert render(items, 0, NOW, "daily").title == "Nothing due today · 1 tomorrow"
+
+
+def test_daily_title_when_the_week_is_clear():
+    assert render([], 0, NOW, "daily").title == "Nothing due today"
+    assert render([], 3, NOW, "daily").title == "Nothing due today · 3 later this week"
+
+
+def test_markdown_links_the_title_to_canvas(deadlines):
+    shown, tail = select(deadlines, NOW, "weekly")
+    md = render(shown, tail, NOW, "weekly").markdown
+    assert "[Lab 7: Scheme Interpreter](https://example.instructure.com/courses/1/assignments/11111)" in md
+    assert "**23:59**" in md
+    assert "### Today · Mon 9/21" in md
+    assert "```" not in md  # a code fence is what made the old email ugly
+
+
+def test_markdown_keeps_an_item_without_a_link_readable():
+    from canvas_ddl.ics import Deadline
+
+    items = [Deadline("Office Hours", None, NOW + dt.timedelta(hours=2), None, False)]
+    md = render(items, 0, NOW, "daily").markdown
+    assert "Office Hours" in md
+    assert "](" not in md
+
+
+def test_markdown_escapes_characters_that_would_break_formatting():
+    from canvas_ddl.ics import Deadline
+
+    items = [Deadline("Read *chapter* [2]", "CS", NOW + dt.timedelta(hours=2), None, False)]
+    md = render(items, 0, NOW, "daily").markdown
+    assert r"Read \*chapter\* \[2\]" in md
+
+
+def test_empty_digest_says_so_in_both_renderings():
+    empty = render([], 0, NOW, "daily")
+    assert "You're clear." in empty.text
+    assert "You're clear." in empty.markdown

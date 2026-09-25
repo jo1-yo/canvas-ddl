@@ -1,10 +1,15 @@
-"""Pick which deadlines to show and render them for a push notification.
+"""Pick which deadlines to show and render them.
 
 Cadence changes what you send. A 7-day window pushed every morning is the
 same seven items every morning, which is how a reminder becomes noise:
 
-  daily   today + tomorrow in full, then a one-line tail for the rest of the week
+  daily   today and tomorrow, then a one-line tail for the rest of the week
   weekly  the next 7 days, grouped by day
+
+Two renderings, because the destinations are different. `markdown` is for a
+GitHub issue, where the title links to the assignment in Canvas and the mail
+client renders headings. `text` is for a push notification, which has no
+formatting and very little room.
 """
 
 from __future__ import annotations
@@ -25,18 +30,51 @@ COURSE_MAX_CHARS = 44
 _COURSE_CODE = re.compile(r"^[A-Z]{2,8}[A-Z0-9]*[_\-][A-Z0-9_\-]+\s+-\s+", re.IGNORECASE)
 _TERM_PREFIX = re.compile(r"^(spring|summer|fall|autumn|winter)\s+\d{4}\s+", re.IGNORECASE)
 _SECTION_SUFFIX = re.compile(r"\s*\((section|sec)\.?\s*[\w-]+\)\s*$", re.IGNORECASE)
+_MD_SPECIAL = re.compile(r"([\\`*_\[\]<>])")
 
 
 @dataclass(frozen=True)
 class Digest:
     title: str
-    body: str
     shown: list[Deadline]
     tail_count: int
+    now: dt.datetime
+    mode: str
 
     @property
     def is_empty(self) -> bool:
         return not self.shown and self.tail_count == 0
+
+    @property
+    def text(self) -> str:
+        """Plain text, for a push notification."""
+        if not self.shown:
+            return _empty_line(self.tail_count)
+
+        lines: list[str] = []
+        for day, items in _by_day(self.shown):
+            lines.append(_day_heading(day, self.now))
+            for item in items:
+                lines.append(f"  {_time_label(item)}  {_item_text(item)}")
+        if self.tail_count:
+            lines.append(f"\n+{self.tail_count} more later this week")
+        return "\n".join(lines)
+
+    @property
+    def markdown(self) -> str:
+        """Rich text, for a GitHub issue and the email GitHub sends about it."""
+        if not self.shown:
+            return f"**{_empty_line(self.tail_count)}**"
+
+        blocks: list[str] = []
+        for day, items in _by_day(self.shown):
+            rows = "\n".join(f"- {_item_markdown(item)}" for item in items)
+            blocks.append(f"### {_day_heading(day, self.now)}\n\n{rows}")
+
+        body = "\n\n".join(blocks)
+        if self.tail_count:
+            body += f"\n\n---\n\n{self.tail_count} more later this week."
+        return body
 
 
 def select(
@@ -60,30 +98,46 @@ def select(
 
 
 def render(shown: list[Deadline], tail_count: int, now: dt.datetime, mode: str) -> Digest:
-    """Build the notification title and body."""
-    if not shown and tail_count == 0:
-        window = "today or tomorrow" if mode == "daily" else "this week"
-        return Digest(title=f"Nothing due {window}", body="You're clear.", shown=[], tail_count=0)
+    return Digest(
+        title=_title(shown, tail_count, now, mode),
+        shown=shown,
+        tail_count=tail_count,
+        now=now,
+        mode=mode,
+    )
 
-    if shown:
-        scope = "today & tomorrow" if mode == "daily" else "this week"
-        title = f"{len(shown)} due {scope}"
-    else:
-        title = f"{tail_count} more due this week"
 
-    lines: list[str] = []
-    current_day: dt.date | None = None
-    for item in shown:
-        day = item.due.date()
-        if day != current_day:
-            lines.append(_day_heading(day, now))
-            current_day = day
-        lines.append(f"  {_time_label(item)}  {_item_label(item)}")
+def _title(shown: list[Deadline], tail_count: int, now: dt.datetime, mode: str) -> str:
+    """The subject line. It has to work alone: often it is all you read."""
+    if mode == "weekly":
+        if not shown:
+            return "Nothing due this week"
+        return f"{len(shown)} due this week"
 
+    today = sum(1 for d in shown if d.due.date() == now.date())
+    tomorrow = len(shown) - today
+
+    if today:
+        head = f"{today} due today"
+        return f"{head} · {tomorrow} tomorrow" if tomorrow else head
+    if tomorrow:
+        return f"Nothing due today · {tomorrow} tomorrow"
     if tail_count:
-        lines.append(f"\n+{tail_count} more later this week")
+        return f"Nothing due today · {tail_count} later this week"
+    return "Nothing due today"
 
-    return Digest(title=title, body="\n".join(lines), shown=shown, tail_count=tail_count)
+
+def _empty_line(tail_count: int) -> str:
+    if tail_count:
+        return f"Nothing today or tomorrow. {tail_count} more later this week."
+    return "You're clear."
+
+
+def _by_day(items: list[Deadline]) -> list[tuple[dt.date, list[Deadline]]]:
+    grouped: dict[dt.date, list[Deadline]] = {}
+    for item in items:
+        grouped.setdefault(item.due.date(), []).append(item)
+    return sorted(grouped.items())
 
 
 def _end_of_day(moment: dt.datetime) -> dt.datetime:
@@ -91,23 +145,37 @@ def _end_of_day(moment: dt.datetime) -> dt.datetime:
 
 
 def _day_heading(day: dt.date, now: dt.datetime) -> str:
-    weekday = WEEKDAYS[day.weekday()]
+    stamp = f"{WEEKDAYS[day.weekday()]} {day.month}/{day.day}"
     delta = (day - now.date()).days
     if delta == 0:
-        return f"Today {weekday}"
+        return f"Today · {stamp}"
     if delta == 1:
-        return f"Tomorrow {weekday}"
-    return f"{day.month}/{day.day} {weekday}"
+        return f"Tomorrow · {stamp}"
+    return stamp
 
 
 def _time_label(item: Deadline) -> str:
     return "all day" if item.all_day else item.due.strftime("%H:%M")
 
 
-def _item_label(item: Deadline) -> str:
+def _item_text(item: Deadline) -> str:
     if not item.course:
         return item.title
     return f"{item.title} ({shorten_course(item.course)})"
+
+
+def _item_markdown(item: Deadline) -> str:
+    title = _escape(item.title)
+    link = f"[{title}]({item.url})" if item.url else title
+    row = f"**{_time_label(item)}** — {link}"
+    if item.course:
+        row += f" · {_escape(shorten_course(item.course))}"
+    return row
+
+
+def _escape(value: str) -> str:
+    """Keep a title with brackets or asterisks from breaking the Markdown."""
+    return _MD_SPECIAL.sub(r"\\\1", value)
 
 
 def shorten_course(course: str) -> str:

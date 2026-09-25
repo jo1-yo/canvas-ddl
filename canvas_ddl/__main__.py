@@ -8,7 +8,7 @@ Configuration comes from the environment:
     CANVAS_ICS_URL   required   the secret .ics link from Canvas
     CHANNEL          optional   issue | bark, default issue
     TIMEZONE         optional   IANA name, default America/Los_Angeles
-    MODE             optional   daily | weekly, default weekly
+    MODE             optional   daily | weekly, default daily
     INCLUDE_EVENTS   optional   "1" to also list class meetings and office
                                 hours, which are on the calendar but are not
                                 things you submit. Default: assignments only.
@@ -41,7 +41,7 @@ CHANNELS = ("issue", "bark")
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="canvas_ddl", description=__doc__)
-    parser.add_argument("--mode", choices=("daily", "weekly"), default=os.environ.get("MODE", "weekly"))
+    parser.add_argument("--mode", choices=("daily", "weekly"), default=os.environ.get("MODE") or "daily")
     parser.add_argument("--channel", choices=CHANNELS, default=os.environ.get("CHANNEL", "issue"))
     parser.add_argument(
         "--include-events",
@@ -94,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     if args.dry_run:
-        _say(f"\n--- {digest.title} ---\n{digest.body}")
+        _say(f"\n--- {digest.title} ---\n{digest.text}")
         return 0
 
     try:
@@ -140,7 +140,7 @@ def _deliver(channel: str, digest, shown) -> None:
             )
         server = os.environ.get("BARK_SERVER", bark.DEFAULT_SERVER).strip() or bark.DEFAULT_SERVER
         link = shown[0].url if shown and shown[0].url else None
-        bark.send(key, digest.title, digest.body, url=link, server=server)
+        bark.send(key, digest.title, digest.text, url=link, server=server)
         _say("Pushed to Bark.")
         return
 
@@ -150,7 +150,7 @@ def _deliver(channel: str, digest, shown) -> None:
         os.environ.get("GITHUB_TOKEN", "").strip(),
         repository,
         digest.title,
-        digest.body,
+        digest.markdown,
         assignee=owner,
     )
     _say(f"Opened issue: {url}")

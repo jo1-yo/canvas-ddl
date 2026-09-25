@@ -39,7 +39,7 @@ def send(
 
     payload: dict[str, object] = {
         "title": title,
-        "body": f"```\n{body}\n```",
+        "body": body,
         "labels": [label],
     }
     if assignee:
