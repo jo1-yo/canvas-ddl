@@ -70,6 +70,10 @@ def test_exams_are_pulled_out_of_both_sections():
         ("Problem Set 3", False),
         ("Reading Response", False),
         ("Testing Frameworks Essay", False),  # "Testing" must not match "test"
+        ("Project 1 - Final Draft (Typed)", False),
+        ("Final paper outline or draft", False),
+        ("Final paper prompts", True),
+        ("Finals week review", True),
     ],
 )
 def test_what_counts_as_an_exam(title, is_exam):

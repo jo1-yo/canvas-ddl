@@ -25,7 +25,11 @@ SUBJECT = "\U0001F4DA Your Canvas deadlines & exams — next 2 weeks"
 
 # Nothing in a Canvas feed marks an exam, so go by what it is called. Users can
 # replace this through EXAM_TITLES.
-DEFAULT_EXAM_PATTERN = r"\b(exam|midterm|final|finals|quiz|test)\b"
+# "Final Draft" and "Final paper outline" are ordinary deliverables, not exams.
+DEFAULT_EXAM_PATTERN = (
+    r"\b(exam|midterm|quiz|test"
+    r"|finals?(?!\s+(draft|version|submission|copy|paper\s+outline)))\b"
+)
 
 PAWSE_URL = "https://chromewebstore.google.com/detail/nfmdjdfakglljjpefcbbcjfapgiohoec?utm_source=item-share-cb"
 
