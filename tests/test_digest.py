@@ -308,3 +308,28 @@ def test_a_bad_pattern_is_skipped_not_fatal(capsys):
     assert [d.title for d in kept] == ["Homework 1"]
     assert dropped == 1
     assert "bad IGNORE_TITLES pattern" in capsys.readouterr().err
+
+
+# --- exams further out, hand-kept deadlines ---------------------------------
+
+def test_exams_can_be_looked_for_further_ahead_than_work():
+    digest = select(
+        [_at(20, title="Essay"), _at(30, title="Final Exam"), _at(3)],
+        NOW,
+        exam_window_days=60,
+    )
+    assert [d.title for d in digest.exams] == ["Final Exam"]
+    assert digest.later == []  # the day-20 essay is still outside two weeks
+    assert digest.summary == (
+        "You have 1 assignment coming up in the next two weeks. Plus 1 exam further out."
+    )
+
+
+def test_summary_with_only_a_far_exam():
+    digest = select([_at(30, title="Final Exam")], NOW, exam_window_days=60)
+    assert digest.summary == "Nothing else due in the next two weeks; 1 exam further out."
+
+
+def test_exam_window_never_shrinks_the_main_window():
+    digest = select([_at(10, title="Midterm")], NOW, exam_window_days=3)
+    assert len(digest.exams) == 1

@@ -56,6 +56,9 @@ jobs:
           IGNORE_TITLES: ${{ vars.IGNORE_TITLES }}
           EXAM_TITLES: ${{ vars.EXAM_TITLES }}
           WINDOW_DAYS: ${{ vars.WINDOW_DAYS }}
+          # Finals are worth seeing well before the two-week window reaches them.
+          EXAM_WINDOW_DAYS: ${{ vars.EXAM_WINDOW_DAYS || '60' }}
+          EXTRA_FILE: ${{ vars.EXTRA_FILE }}
           SOON_DAYS: ${{ vars.SOON_DAYS }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BARK_KEY: ${{ secrets.BARK_KEY }}

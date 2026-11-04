@@ -1,0 +1,17 @@
+# Deadlines and exams that are not on Canvas. They show up in the daily digest
+# next to the Canvas ones. Format, one per line:
+#
+#   date [time] | course | title [| link]
+#
+# Time is 24-hour New York time; leave it out for "by the end of the day".
+# A title containing exam / midterm / final / quiz / test goes under Exams,
+# and exams show up to EXAM_WINDOW_DAYS ahead (60 by default), not just two weeks.
+
+# Discrete Math (COMS W3203, sec 002) — https://www.cs.columbia.edu/~gtchuang/discrete/index.html
+2026-11-06       | Discrete Math | HW 6 (due Friday this time) | https://www.cs.columbia.edu/~gtchuang/discrete/index.html
+2026-11-11 11:40 | Discrete Math | Midterm 2 — in class, Math 317 | https://www.cs.columbia.edu/~gtchuang/discrete/index.html
+2026-12-21 15:30 | Discrete Math | Final Exam — 3:30–6:30 PM, Havemeyer 309 | https://www.cs.columbia.edu/~gtchuang/discrete/index.html
+
+# Intro CS in Java (COMS W1004, sec 001) — from the CourseWorks syllabus
+2026-11-18       | Intro CS (Java) | Midterm 2 — in place of lecture
+2026-12-23 12:00 | Intro CS (Java) | Final Exam — 12:00–3:00 PM (tentative, registrar not final)

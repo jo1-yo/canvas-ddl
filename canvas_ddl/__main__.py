@@ -12,6 +12,10 @@ Configuration comes from the environment:
     SOON_DAYS        optional   where "Coming Up Soon" ends, default 7
     EXAM_TITLES      optional   regular expression that marks an exam;
                                 default matches exam/midterm/final/quiz/test
+    EXAM_WINDOW_DAYS optional   how far ahead to look for exams, default
+                                WINDOW_DAYS; never shorter than it
+    EXTRA_FILE       optional   hand-kept deadlines not on Canvas, default
+                                extra_deadlines.txt (see canvas_ddl/extra.py)
     INCLUDE_EVENTS   optional   "1" to also list class meetings and office
                                 hours, which are on the calendar but are not
                                 things you submit. Default: assignments only.
@@ -34,7 +38,7 @@ import re
 import sys
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import bark, github_issue
+from . import bark, extra, github_issue
 from .digest import DEFAULT_EXAM_PATTERN, select
 from .ics import Deadline, FeedError, fetch, parse
 
@@ -78,6 +82,17 @@ def main(argv: list[str] | None = None) -> int:
         deadlines = [d for d in deadlines if d.is_assignment]
     dropped_kind = total - len(deadlines)
 
+    extra_path = os.environ.get("EXTRA_FILE", "").strip() or extra.DEFAULT_PATH
+    try:
+        extras = extra.load(extra_path, tz)
+    except extra.ExtraError as exc:
+        # One bad hand-typed line should not cost the whole digest.
+        _fail(f"Skipping {extra_path}: {exc}")
+        extras = []
+    if extras:
+        _say(f"{len(extras)} entries from {extra_path}.")
+        deadlines = sorted(deadlines + extras, key=lambda d: d.due)
+
     deadlines, dropped_title = apply_ignore_list(deadlines, os.environ.get("IGNORE_TITLES", ""))
 
     now = dt.datetime.now(tz)
@@ -87,6 +102,7 @@ def main(argv: list[str] | None = None) -> int:
         window_days=_positive_int("WINDOW_DAYS", 14),
         soon_days=_positive_int("SOON_DAYS", 7),
         exam_pattern=os.environ.get("EXAM_TITLES", "").strip() or DEFAULT_EXAM_PATTERN,
+        exam_window_days=_positive_int("EXAM_WINDOW_DAYS", 0) or None,
     )
     shown = digest.soon + digest.exams + digest.later
 

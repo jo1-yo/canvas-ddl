@@ -44,6 +44,7 @@ class Digest:
     exams: list[Deadline]
     later: list[Deadline]
     now: dt.datetime
+    window_end: dt.datetime | None = None
 
     title = SUBJECT
 
@@ -55,13 +56,21 @@ class Digest:
     def summary(self) -> str:
         if self.is_empty:
             return "Nothing due in the next two weeks. Enjoy it."
+        # Exams can be listed further ahead than the two-week window; count
+        # those separately so "next two weeks" stays true.
+        near = [e for e in self.exams if self.window_end is None or e.due <= self.window_end]
+        far = len(self.exams) - len(near)
         parts = []
         work = len(self.soon) + len(self.later)
         if work:
             parts.append(f"{work} {_plural(work, 'assignment')}")
-        if self.exams:
-            parts.append(f"{len(self.exams)} {_plural(len(self.exams), 'exam')}")
-        return f"You have {' and '.join(parts)} coming up in the next two weeks."
+        if near:
+            parts.append(f"{len(near)} {_plural(len(near), 'exam')}")
+        further = f"{far} {_plural(far, 'exam')} further out." if far else ""
+        if not parts:
+            return f"Nothing else due in the next two weeks; {further}"
+        sentence = f"You have {' and '.join(parts)} coming up in the next two weeks."
+        return f"{sentence} Plus {further}" if far else sentence
 
     @property
     def markdown(self) -> str:
@@ -122,11 +131,17 @@ def select(
     window_days: int = WINDOW_DAYS,
     soon_days: int = SOON_DAYS,
     exam_pattern: str = DEFAULT_EXAM_PATTERN,
+    exam_window_days: int | None = None,
 ) -> Digest:
-    """Split the window into what is soon, what is an exam, and what is later."""
+    """Split the window into what is soon, what is an exam, and what is later.
+
+    Exams are looked for over `exam_window_days` (default: the same window),
+    since a final a month away is worth seeing long before the two weeks.
+    """
     window_end = _end_of_day(now + dt.timedelta(days=window_days - 1))
+    exam_end = _end_of_day(now + dt.timedelta(days=max(exam_window_days or 0, window_days) - 1))
     soon_end = _end_of_day(now + dt.timedelta(days=soon_days - 1))
-    upcoming = [d for d in deadlines if now <= d.due <= window_end]
+    upcoming = [d for d in deadlines if now <= d.due <= exam_end]
 
     try:
         is_exam = re.compile(exam_pattern, re.IGNORECASE).search
@@ -139,12 +154,14 @@ def select(
     for item in upcoming:
         if is_exam(item.title):
             exams.append(item)
+        elif item.due > window_end:
+            continue
         elif item.due <= soon_end:
             soon.append(item)
         else:
             later.append(item)
 
-    return Digest(soon=soon, exams=exams, later=later, now=now)
+    return Digest(soon=soon, exams=exams, later=later, now=now, window_end=window_end)
 
 
 def _line_one(item: Deadline, *, markdown: bool) -> str:
