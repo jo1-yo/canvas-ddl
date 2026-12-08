@@ -1,9 +1,11 @@
 """Post the digest as a GitHub issue, assigned to you.
 
 Needs no new account, no new app and no new secret: inside GitHub Actions
-both GITHUB_TOKEN and GITHUB_REPOSITORY are provided automatically. GitHub
-emails you when an issue is assigned to you, and pushes it if you have the
-GitHub mobile app.
+both GITHUB_TOKEN and GITHUB_REPOSITORY are provided automatically.
+
+Being assigned is not enough to get the digest by email: unless you watch the
+repository, GitHub mails only a bare "Assigned #N to @you" line. A mention is
+what carries the full issue body, so the digest ends with one.
 
 The workflow must grant `permissions: issues: write`.
 """
@@ -20,6 +22,13 @@ TIMEOUT_S = 15
 
 class IssueError(RuntimeError):
     """The issue could not be created. Never carries the token."""
+
+
+def with_mention(body: str, user: str | None) -> str:
+    """End the body with an @mention so GitHub emails the whole digest."""
+    if not user or f"@{user}" in body:
+        return body
+    return f"{body.rstrip()}\n\n---\ncc @{user}\n"
 
 
 def send(
@@ -39,7 +48,7 @@ def send(
 
     payload: dict[str, object] = {
         "title": title,
-        "body": body,
+        "body": with_mention(body, assignee),
         "labels": [label],
     }
     if assignee:
